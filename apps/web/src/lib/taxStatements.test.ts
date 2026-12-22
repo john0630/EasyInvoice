@@ -122,12 +122,20 @@ describe("buildStatementsPage", () => {
     expect(model.statements?.profit_and_loss.net_profit).toBe(15000);
   });
 
-  it("groups allowable expenses by ledger description", () => {
+  it("groups allowable expenses by expense head and leaves blank heads uncategorised", () => {
     const profile = emptyTaxProfile();
     profile.full_name = "Amina";
     const year = emptyTaxYear();
     year.has_business = true;
     year.form = "B";
+
+    const supplies = line("business_expense", 3000, "Paper", "be-1");
+    supplies.expense_head = "office_expenses";
+    const moreSupplies = line("business_expense", 2000, "Toner", "be-2");
+    moreSupplies.expense_head = "office_expenses";
+    const utilities = line("business_expense", 400, "TNB bill", "be-3");
+    utilities.expense_head = "utilities";
+    const blank = line("business_expense", 150, "Misc", "be-4");
 
     const model = buildStatementsPage(
       emptyState({
@@ -136,9 +144,10 @@ describe("buildStatementsPage", () => {
         books: [task4Books],
         ledger: [
           line("business_income", 20000, "Sales", "bi-1"),
-          line("business_expense", 3000, "Supplies", "be-1"),
-          line("business_expense", 2000, "Supplies", "be-2"),
-          line("business_expense", 400, "Utilities", "be-3"),
+          supplies,
+          moreSupplies,
+          utilities,
+          blank,
           line("personal", 80, "Groceries", "p-1"),
           line("drawing", 2000, "Owner drawings", "dr-1"),
         ],
@@ -146,10 +155,11 @@ describe("buildStatementsPage", () => {
     );
 
     expect(model.expenseCategories).toEqual([
-      { category: "Supplies", amount: 5000 },
+      { category: "Office expenses", amount: 5000 },
+      { category: "Uncategorised", amount: 150 },
       { category: "Utilities", amount: 400 },
     ]);
-    expect(model.statements?.profit_and_loss.business_expenses).toBe(5400);
+    expect(model.statements?.profit_and_loss.business_expenses).toBe(5550);
   });
 
   it("balances the sheet after capital allowance when books are consistent", () => {
@@ -324,12 +334,10 @@ describe("buildStatementsPage", () => {
     );
 
     expect(model.expenseCategories).toEqual([
-      { category: "Yamaha Tracer 9 GT (VKM2712)", amount: 53000 },
+      { category: "Uncategorised", amount: 53000 },
     ]);
     expect(
-      model.pack?.profitAndLoss.some(
-        (row) => row.label === "YAMAHA TRACER 9 GT (VKM2712)",
-      ),
+      model.pack?.profitAndLoss.some((row) => row.label === "UNCATEGORISED"),
     ).toBe(true);
     expect(
       model.pack?.profitAndLoss.some((row) =>
@@ -348,5 +356,86 @@ describe("buildStatementsPage", () => {
     expect(
       model.pack?.complianceNotes.some((note) => note.includes("motor vehicle")),
     ).toBe(true);
+  });
+
+  it("prefers statement description on the self-billed schedule", () => {
+    const profile = emptyTaxProfile();
+    profile.full_name = "Amina";
+    const year = emptyTaxYear();
+    year.has_business = true;
+    year.form = "B";
+
+    const expense = line(
+      "business_expense",
+      1500,
+      "self-billed SBI-0002",
+      "be-sbi-2",
+    );
+    expense.source = "invoice_import";
+    expense.source_document_id = "sbi-2";
+    expense.expense_head = "office_expenses";
+    expense.statement_description = "Action camera for business shoots";
+
+    const model = buildStatementsPage(
+      emptyState({
+        profile,
+        years: [year],
+        books: [task4Books],
+        ledger: [
+          line("business_income", 20000, "Sales", "bi-1"),
+          expense,
+        ],
+      }),
+      {
+        selfBilledInvoices: [
+          {
+            id: "sbi-2",
+            number: "SBI-0002",
+            issue_date: "2026-11-15",
+            supplier_name: "Supplier",
+            descriptions: ["Insta360 X5 Action Camera"],
+          },
+        ],
+      },
+    );
+
+    expect(model.expenseCategories).toEqual([
+      { category: "Office expenses", amount: 1500 },
+    ]);
+    expect(model.pack?.selfBilledExpenses[0]?.description).toBe(
+      "Action camera for business shoots",
+    );
+  });
+
+  it("keeps an accepted capital purchase out of P&L expenses", () => {
+    const profile = emptyTaxProfile();
+    profile.full_name = "Amina";
+    const year = emptyTaxYear();
+    year.has_business = true;
+    year.form = "B";
+
+    const capital = line(
+      "capital_purchase",
+      53000,
+      "Yamaha Tracer 9 GT",
+      "cp-1",
+    );
+    capital.expense_head = "capital_purchase";
+
+    const model = buildStatementsPage(
+      emptyState({
+        profile,
+        years: [year],
+        books: [task4Books],
+        ledger: [
+          line("business_income", 20000, "Sales", "bi-1"),
+          capital,
+        ],
+      }),
+    );
+
+    expect(model.expenseCategories).toEqual([]);
+    expect(model.statements?.profit_and_loss.business_expenses).toBe(0);
+    expect(model.capitalPurchases).toBe(53000);
   });
 });

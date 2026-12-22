@@ -1,4 +1,5 @@
 import { calculateSelfBilledTotals } from "@easy-invoice/shared";
+import { isExpenseHead } from "@easy-invoice/tax";
 import type { SelfBilledPdfData } from "@easy-invoice/pdf";
 import { buildPdfFilename, renderSelfBilledPdfBlob } from "./downloadPdf";
 import { issueDateYear, type ImportLedgerRef } from "./taxImport";
@@ -30,7 +31,7 @@ export type CanImportSelfBilledResult =
   | { ok: false; reason: string; existingLineId?: string };
 
 export type ImportedSelfBilledExpenseLine = TaxLedgerLine & {
-  kind: "business_expense";
+  kind: "business_expense" | "capital_purchase";
   tax_treatment: "taxable";
   source: "invoice_import";
   source_document_id: string;
@@ -95,21 +96,29 @@ export function buildImportedSelfBilledExpenseLine(
     line_items: SelfBilledExpenseInvoice["line_items"];
     totals?: SelfBilledExpenseInvoice["totals"];
     total_payable_amount?: number;
+    expense_head?: string;
   },
   ya: number,
   vaultFileId: string,
 ): ImportedSelfBilledExpenseLine {
+  const expenseHead = isExpenseHead(invoice.expense_head)
+    ? invoice.expense_head
+    : "";
+  const kind =
+    expenseHead === "capital_purchase" ? "capital_purchase" : "business_expense";
   return {
     id: crypto.randomUUID(),
     ya,
     date: invoice.issue_date,
     description: `self-billed ${invoice.number}`,
     amount: selfBilledExpenseAmount(invoice),
-    kind: "business_expense",
+    kind,
     tax_treatment: "taxable",
     source: "invoice_import",
     source_document_id: invoice.id,
     vault_file_id: vaultFileId,
+    expense_head: expenseHead,
+    statement_description: "",
   };
 }
 
@@ -173,6 +182,7 @@ export async function importSelfBilledAsBusinessExpense(
     amount,
     description,
     storage_path: uploaded.relativePath,
+    expense_head: isExpenseHead(invoice.expense_head) ? invoice.expense_head : "",
   };
 
   try {

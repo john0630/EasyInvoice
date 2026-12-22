@@ -195,6 +195,11 @@ describe("validateSelfBilledInvoice", () => {
     expect(result.success).toBe(true);
   });
 
+  it("accepts a complete invoice with a blank expense head", () => {
+    const result = validateSelfBilledInvoice(invoice({ expense_head: "" }));
+    expect(result.success).toBe(true);
+  });
+
   it("accepts an invoice when city and postcode are written in the address", () => {
     const result = validateSelfBilledInvoice(
       invoice({

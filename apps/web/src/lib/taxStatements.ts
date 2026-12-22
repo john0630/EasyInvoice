@@ -1,5 +1,6 @@
 import {
   buildStatements,
+  expenseHeadLabel,
   resolveTaxForm,
   type StatementResult,
   type TaxComputationResult,
@@ -174,6 +175,8 @@ export function statementExpenseDescription(
   line: TaxLedgerLine,
   invoices: StatementSelfBilledSource[] = [],
 ): string {
+  const stated = line.statement_description?.trim();
+  if (stated) return stated;
   const fallback = line.description.trim() || "Uncategorised";
   if (line.kind !== "business_expense" || !line.source_document_id) {
     return fallback;
@@ -214,15 +217,23 @@ function groupLedger(
     .sort((a, b) => a.category.localeCompare(b.category));
 }
 
+export function expenseHeadCategory(line: TaxLedgerLine): string {
+  return expenseHeadLabel(line.expense_head);
+}
+
 export function expenseCategoriesFromLedger(
   ledger: TaxState["ledger"],
-  invoices: StatementSelfBilledSource[] = [],
+  _invoices: StatementSelfBilledSource[] = [],
 ): ExpenseCategoryRow[] {
-  return groupLedger(
-    ledgerForStatements(ledger, invoices),
-    "business_expense",
-    "Uncategorised",
-  );
+  const totals = new Map<string, number>();
+  for (const line of ledger) {
+    if (line.ya !== DEFAULT_YA || line.kind !== "business_expense") continue;
+    const category = expenseHeadCategory(line);
+    totals.set(category, (totals.get(category) ?? 0) + line.amount);
+  }
+  return [...totals.entries()]
+    .map(([category, amount]) => ({ category, amount }))
+    .sort((a, b) => a.category.localeCompare(b.category));
 }
 
 export function selfBilledExpenseSchedule(
@@ -300,6 +311,9 @@ function sumMonth(
       if (item.ya !== DEFAULT_YA || item.kind !== kind) return false;
       if (!item.date.startsWith(prefix)) return false;
       if (description == null) return true;
+      if (kind === "business_expense") {
+        return expenseHeadCategory(item) === description;
+      }
       return (item.description.trim() || "") === description;
     })
     .reduce((sum, item) => sum + item.amount, 0);

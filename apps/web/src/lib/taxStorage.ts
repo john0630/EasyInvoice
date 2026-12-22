@@ -1,4 +1,4 @@
-import type { MaritalStatus, TaxForm } from "@easy-invoice/tax";
+import { isExpenseHead, type MaritalStatus, type TaxForm } from "@easy-invoice/tax";
 import { BROWSER_KEYS } from "./localDataTypes";
 import { schedulePersist } from "./localDataSync";
 import { isSupabaseConfigured, supabase } from "./supabase";
@@ -87,6 +87,8 @@ export type TaxLedgerLine = {
   source: TaxLedgerSource;
   vault_file_id?: string | null;
   source_document_id?: string | null;
+  expense_head?: string;
+  statement_description?: string;
 };
 
 export type TaxVaultFile = {
@@ -100,6 +102,7 @@ export type TaxVaultFile = {
   amount: number | null;
   description: string;
   storage_path: string;
+  expense_head?: string;
 };
 
 export type TaxBooks = {
@@ -261,6 +264,7 @@ function mapYear(row: Record<string, unknown>): TaxYearFile {
 }
 
 function mapLedger(row: Record<string, unknown>): TaxLedgerLine {
+  const expenseHead = asString(row.expense_head);
   return {
     id: asString(row.id),
     ya: asNumber(row.ya),
@@ -274,6 +278,15 @@ function mapLedger(row: Record<string, unknown>): TaxLedgerLine {
     vault_file_id: row.vault_file_id == null ? null : asString(row.vault_file_id),
     source_document_id:
       row.source_document_id == null ? null : asString(row.source_document_id),
+    expense_head:
+      asString(row.kind) === "capital_purchase"
+        ? "capital_purchase"
+        : asString(row.kind) === "personal"
+          ? ""
+          : isExpenseHead(expenseHead)
+            ? expenseHead
+            : "",
+    statement_description: asString(row.statement_description).slice(0, 200),
   };
 }
 
@@ -289,6 +302,9 @@ function mapVault(row: Record<string, unknown>): TaxVaultFile {
     amount: asNullableNumber(row.amount),
     description: asString(row.description),
     storage_path: asString(row.storage_path),
+    expense_head: isExpenseHead(asString(row.expense_head))
+      ? asString(row.expense_head)
+      : "",
   };
 }
 
@@ -379,6 +395,8 @@ async function writeCloudLedgerLine(line: TaxLedgerLine): Promise<void> {
       source: line.source,
       vault_file_id: line.vault_file_id ?? null,
       source_document_id: line.source_document_id ?? null,
+      expense_head: line.expense_head ?? "",
+      statement_description: line.statement_description ?? "",
       created_by: createdBy,
     },
     { onConflict: "organization_id,id" },
@@ -414,6 +432,7 @@ async function writeCloudVaultFile(file: TaxVaultFile): Promise<void> {
       amount: file.amount,
       description: file.description,
       storage_path: file.storage_path,
+      expense_head: file.expense_head ?? "",
       created_by: createdBy,
     },
     { onConflict: "organization_id,id" },
@@ -510,8 +529,8 @@ export function loadTaxState(): TaxState {
         ? (profileRaw as TaxProfile)
         : null,
     years: readArray<TaxYearFile>(BROWSER_KEYS.taxYears),
-    ledger: readArray<TaxLedgerLine>(BROWSER_KEYS.taxLedger),
-    vault: readArray<TaxVaultFile>(BROWSER_KEYS.taxVault),
+    ledger: readArray<Record<string, unknown>>(BROWSER_KEYS.taxLedger).map(mapLedger),
+    vault: readArray<Record<string, unknown>>(BROWSER_KEYS.taxVault).map(mapVault),
     books: readArray<TaxBooks>(BROWSER_KEYS.taxBooks),
   };
 }
@@ -543,19 +562,22 @@ export async function saveTaxYear(year: TaxYearFile): Promise<void> {
 }
 
 export async function saveLedgerLine(line: TaxLedgerLine): Promise<void> {
+  const normalised = mapLedger(line as unknown as Record<string, unknown>);
   if (usingCloudTaxStorage()) {
-    await writeCloudLedgerLine(line);
+    await writeCloudLedgerLine(normalised);
     const ledger = [...cloudCache.ledger];
-    const idx = ledger.findIndex((item) => item.id === line.id);
-    if (idx >= 0) ledger[idx] = line;
-    else ledger.push(line);
+    const idx = ledger.findIndex((item) => item.id === normalised.id);
+    if (idx >= 0) ledger[idx] = normalised;
+    else ledger.push(normalised);
     writeCloudCache({ ...cloudCache, ledger });
     return;
   }
-  const ledger = readArray<TaxLedgerLine>(BROWSER_KEYS.taxLedger);
-  const idx = ledger.findIndex((item) => item.id === line.id);
-  if (idx >= 0) ledger[idx] = line;
-  else ledger.push(line);
+  const ledger = readArray<Record<string, unknown>>(BROWSER_KEYS.taxLedger).map(
+    mapLedger,
+  );
+  const idx = ledger.findIndex((item) => item.id === normalised.id);
+  if (idx >= 0) ledger[idx] = normalised;
+  else ledger.push(normalised);
   writeJson(BROWSER_KEYS.taxLedger, ledger);
 }
 
@@ -601,19 +623,22 @@ export async function deleteTaxVaultFile(id: string): Promise<void> {
 }
 
 export async function saveTaxVaultFile(file: TaxVaultFile): Promise<void> {
+  const normalised = mapVault(file as unknown as Record<string, unknown>);
   if (usingCloudTaxStorage()) {
-    await writeCloudVaultFile(file);
+    await writeCloudVaultFile(normalised);
     const vault = [...cloudCache.vault];
-    const idx = vault.findIndex((item) => item.id === file.id);
-    if (idx >= 0) vault[idx] = file;
-    else vault.push(file);
+    const idx = vault.findIndex((item) => item.id === normalised.id);
+    if (idx >= 0) vault[idx] = normalised;
+    else vault.push(normalised);
     writeCloudCache({ ...cloudCache, vault });
     return;
   }
-  const vault = readArray<TaxVaultFile>(BROWSER_KEYS.taxVault);
-  const idx = vault.findIndex((item) => item.id === file.id);
-  if (idx >= 0) vault[idx] = file;
-  else vault.push(file);
+  const vault = readArray<Record<string, unknown>>(BROWSER_KEYS.taxVault).map(
+    mapVault,
+  );
+  const idx = vault.findIndex((item) => item.id === normalised.id);
+  if (idx >= 0) vault[idx] = normalised;
+  else vault.push(normalised);
   writeJson(BROWSER_KEYS.taxVault, vault);
 }
 

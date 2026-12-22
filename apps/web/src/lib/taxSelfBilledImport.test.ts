@@ -153,6 +153,31 @@ describe("buildImportedSelfBilledExpenseLine", () => {
     });
     expect(line.id.length).toBeGreaterThan(0);
   });
+
+  it("copies a chosen expense head onto the imported line", () => {
+    const line = buildImportedSelfBilledExpenseLine(
+      { ...readyInvoice, expense_head: "office_expenses" },
+      2026,
+      "vault-1",
+    );
+    expect(line).toMatchObject({
+      kind: "business_expense",
+      expense_head: "office_expenses",
+    });
+  });
+
+  it("imports a capital purchase head as a capital purchase line", () => {
+    const line = buildImportedSelfBilledExpenseLine(
+      { ...readyInvoice, expense_head: "capital_purchase" },
+      2026,
+      "vault-1",
+    );
+    expect(line).toMatchObject({
+      kind: "capital_purchase",
+      expense_head: "capital_purchase",
+      tax_treatment: "taxable",
+    });
+  });
 });
 
 describe("importSelfBilledAsBusinessExpense", () => {

@@ -223,6 +223,7 @@ export interface SelfBilledInvoice {
   buyer: SelfBilledBuyer;
   supplier: SelfBilledSupplier;
   line_items: SelfBilledLineItem[];
+  expense_head?: string;
 }
 
 export interface SelfBilledTotals {

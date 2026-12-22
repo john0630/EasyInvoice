@@ -1,4 +1,5 @@
 export * from "./types";
+export * from "./expenseHeads";
 export * from "./routing";
 export * from "./ya2026";
 export * from "./reliefs";

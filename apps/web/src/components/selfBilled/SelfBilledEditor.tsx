@@ -11,6 +11,7 @@ import {
   type SelfBilledLineItem,
   type SupplierType,
 } from "@easy-invoice/shared";
+import { EXPENSE_HEADS } from "@easy-invoice/tax";
 import { CURRENCIES } from "@/lib/localSettings";
 import type { SavedBusiness } from "@/lib/localCatalog";
 import type { SavedSupplier } from "@/lib/selfBilledSuppliers";
@@ -248,6 +249,22 @@ export function SelfBilledEditor({
               value={form.issue_date}
               onChange={(e) => onChange({ ...form, issue_date: e.target.value })}
             />
+          </Field>
+          <Field label="Expense head (optional)">
+            <select
+              className={inputClass}
+              value={form.expense_head ?? ""}
+              onChange={(e) =>
+                onChange({ ...form, expense_head: e.target.value })
+              }
+            >
+              <option value="">Leave blank</option>
+              {EXPENSE_HEADS.map((head) => (
+                <option key={head.id} value={head.id}>
+                  {head.label}
+                </option>
+              ))}
+            </select>
           </Field>
           <Field label="Currency" error={errorFor("currency")}>
             <select

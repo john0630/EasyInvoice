@@ -1,3 +1,4 @@
+import { isExpenseHead } from "@easy-invoice/tax";
 import {
   canImportDocument,
   issueDateYear,
@@ -81,6 +82,7 @@ export type ManualLedgerInput = {
   amount: string;
   kind: string;
   relief_type?: string;
+  expense_head?: string;
 };
 
 export type ManualLedgerResult =
@@ -188,6 +190,18 @@ export function buildManualLedgerLine(
   if (input.kind === "relief" && !reliefType) {
     return { ok: false, error: "Relief type is required" };
   }
+  const rawHead = input.expense_head?.trim() ?? "";
+  if (rawHead && !isExpenseHead(rawHead)) {
+    return { ok: false, error: "Unknown expense head" };
+  }
+  const expenseHead =
+    input.kind === "capital_purchase" || rawHead === "capital_purchase"
+      ? "capital_purchase"
+      : input.kind === "business_expense"
+        ? rawHead
+        : "";
+  const kind =
+    expenseHead === "capital_purchase" ? "capital_purchase" : input.kind;
   return {
     ok: true,
     line: {
@@ -196,10 +210,12 @@ export function buildManualLedgerLine(
       date: input.date,
       description: input.description.trim(),
       amount,
-      kind: input.kind,
-      tax_treatment: taxTreatmentForKind(input.kind),
-      relief_type: input.kind === "relief" ? reliefType : null,
+      kind,
+      tax_treatment: taxTreatmentForKind(kind),
+      relief_type: kind === "relief" ? reliefType : null,
       source: "manual",
+      expense_head: expenseHead,
+      statement_description: "",
     },
   };
 }

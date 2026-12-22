@@ -116,6 +116,29 @@ describe("taxStorage", () => {
     expect(loadTaxState().years[0]?.form).toBe("B");
   });
 
+  it("loads older ledger JSON without expense head fields as blank", () => {
+    localStorage.setItem(
+      BROWSER_KEYS.taxLedger,
+      JSON.stringify([
+        {
+          id: "line-old",
+          ya: 2026,
+          date: "2026-03-29",
+          description: "self-billed SBI-0001",
+          amount: 53000,
+          kind: "business_expense",
+          tax_treatment: "taxable",
+          source: "invoice_import",
+        },
+      ]),
+    );
+    expect(loadTaxState().ledger[0]).toMatchObject({
+      id: "line-old",
+      expense_head: "",
+      statement_description: "",
+    });
+  });
+
   it("upserts a ledger line by id", () => {
     saveLedgerLine({
       id: "line-1",

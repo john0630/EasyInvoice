@@ -35,6 +35,7 @@ function rowToInvoice(row: {
   buyer: SelfBilledInvoice["buyer"];
   supplier: SelfBilledInvoice["supplier"];
   line_items: SelfBilledInvoice["line_items"];
+  expense_head?: string | null;
   total_excluding_tax: number;
   total_tax_amount: number;
   total_including_tax: number;
@@ -58,6 +59,7 @@ function rowToInvoice(row: {
     buyer: row.buyer,
     supplier: row.supplier,
     line_items: row.line_items,
+    expense_head: row.expense_head ?? "",
     totals: {
       total_excluding_tax: Number(row.total_excluding_tax),
       total_tax_amount: Number(row.total_tax_amount),
@@ -132,6 +134,7 @@ export function useSelfBilled(orgId: string | null, settings: OrganizationSettin
         buyer: form.buyer,
         supplier: form.supplier,
         line_items: form.line_items,
+        expense_head: form.expense_head ?? "",
         ...totals,
       };
 

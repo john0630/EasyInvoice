@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { expenseHeadLabel } from "@easy-invoice/tax";
 import { RELIEF_SPEND_FIELDS } from "@/lib/taxProfileDefaults";
 import { loadTaxState, type TaxVaultFile } from "@/lib/taxStorage";
 import {
@@ -339,6 +340,9 @@ export function TaxVaultPage() {
                         {file.date ?? "No date"}
                         {file.amount != null ? ` · RM${file.amount}` : ""}
                         {file.description ? ` · ${file.description}` : ""}
+                        {file.expense_head
+                          ? ` · ${expenseHeadLabel(file.expense_head)}`
+                          : ""}
                         {file.relief_type ? ` · ${file.relief_type}` : ""}
                       </p>
                     </div>

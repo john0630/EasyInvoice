@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { KIND_LABELS, type DocumentKind } from "@easy-invoice/shared";
+import { EXPENSE_HEADS, expenseHeadLabel } from "@easy-invoice/tax";
 import { useAuth } from "@/hooks/useAuth";
 import { useDocumentOps } from "@/hooks/useDocument";
 import { useOrganization } from "@/hooks/useOrganization";
@@ -30,7 +31,15 @@ import {
   type SelfBilledExpenseInvoice,
 } from "@/lib/taxSelfBilledImport";
 import type { StoredSelfBilledInvoice } from "@/lib/selfBilledStorage";
+import {
+  applyCategoriseAccept,
+  canAnalyseWithOpenAi,
+  isExpenseLikeKind,
+  requestLedgerCategorisation,
+  type CategoriseSuggestion,
+} from "@/lib/taxOpenAiCategorise";
 import { DEFAULT_YA, RELIEF_SPEND_FIELDS, emptyTaxYear } from "@/lib/taxProfileDefaults";
+import { syncAcceptedCategoryToSources } from "@/lib/taxCategorySync";
 import { deleteLedgerRecord } from "@/lib/taxLedgerDelete";
 import {
   loadTaxState,
@@ -65,6 +74,15 @@ const EMPTY_FORM: ManualLedgerInput = {
   amount: "",
   kind: "business_income",
   relief_type: "",
+  expense_head: "",
+};
+
+type LineReview = {
+  lineId: string;
+  suggestion: CategoriseSuggestion;
+  draftHead: string;
+  draftDescription: string;
+  draftKind: CategoriseSuggestion["suggested_kind"];
 };
 
 function todayIso(): string {
@@ -131,6 +149,10 @@ export function TaxLedgerPage() {
     reason: string;
     existingLineId?: string;
   } | null>(null);
+  const [apiKey, setApiKey] = useState("");
+  const [analysingId, setAnalysingId] = useState<string | null>(null);
+  const [reviews, setReviews] = useState<LineReview[]>([]);
+  const [reviewErrors, setReviewErrors] = useState<Record<string, string>>({});
 
   const reloadLedger = () => {
     const state = loadTaxState();
@@ -214,7 +236,7 @@ export function TaxLedgerPage() {
     try {
       await saveLedgerLine(result.line);
       reloadLedger();
-      setForm({ ...EMPTY_FORM, date: todayIso() });
+      setForm({ ...EMPTY_FORM, date: todayIso(), expense_head: "" });
       toast.success("Ledger line saved");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Save failed");
@@ -259,6 +281,92 @@ export function TaxLedgerPage() {
     }
   };
 
+  const analyseLines = async (lines: TaxLedgerLine[]) => {
+    if (!canAnalyseWithOpenAi(apiKey)) {
+      toast.error("Enter an OpenAI API key");
+      return;
+    }
+    const nextErrors: Record<string, string> = { ...reviewErrors };
+    for (const line of lines) {
+      setAnalysingId(line.id);
+      const invoice = selfBilled.find(
+        (item) => item.id === line.source_document_id,
+      );
+      const result = await requestLedgerCategorisation({
+        apiKey,
+        line,
+        selfBilled: invoice
+          ? {
+              number: invoice.number,
+              supplier_name: invoice.supplier.name,
+              descriptions: invoice.line_items
+                .map((item) => item.description.trim())
+                .filter(Boolean),
+            }
+          : undefined,
+      });
+      if (!result.ok) {
+        nextErrors[line.id] = result.error;
+        setReviewErrors({ ...nextErrors });
+        if (result.error.toLowerCase().includes("api key") || result.error.includes("401")) {
+          toast.error(result.error);
+          break;
+        }
+        continue;
+      }
+      delete nextErrors[line.id];
+      setReviewErrors({ ...nextErrors });
+      setReviews((current) => {
+        const without = current.filter((item) => item.lineId !== line.id);
+        return [
+          ...without,
+          {
+            lineId: line.id,
+            suggestion: result.suggestion,
+            draftHead: result.suggestion.expense_head,
+            draftDescription: result.suggestion.statement_description,
+            draftKind: result.suggestion.suggested_kind,
+          },
+        ];
+      });
+    }
+    setAnalysingId(null);
+  };
+
+  const handleAcceptReview = async (review: LineReview) => {
+    const line = ledger.find((item) => item.id === review.lineId);
+    if (!line) return;
+    const expenseHead =
+      review.draftKind === "capital_purchase"
+        ? "capital_purchase"
+        : review.draftHead;
+    if (review.draftKind !== "personal" && !EXPENSE_HEADS.some((head) => head.id === expenseHead)) {
+      toast.error("Unknown expense head");
+      return;
+    }
+    try {
+      const accepted = applyCategoriseAccept(line, {
+        expense_head: (expenseHead || "other_expenses") as CategoriseSuggestion["expense_head"],
+        statement_description: review.draftDescription,
+        suggested_kind: review.draftKind,
+      });
+      await saveLedgerLine(accepted);
+      await syncAcceptedCategoryToSources(accepted);
+      setReviews((current) =>
+        current.filter((item) => item.lineId !== review.lineId),
+      );
+      reloadLedger();
+      try {
+        setSelfBilled(await listInvoices());
+      } catch {
+        // Ledger and vault already saved; the self-billed editor reloads on open.
+      }
+      toast.success("Category saved");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Save failed");
+    }
+  };
+
   const handleSelfBilledImport = async (invoiceId: string) => {
     const invoice = selfBilled.find((item) => item.id === invoiceId);
     if (!invoice) {
@@ -296,6 +404,41 @@ export function TaxLedgerPage() {
         Income, expenses, reliefs, and other lines for YA {LEDGER_YA}.
       </p>
 
+      <section className="mb-8 rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3">
+        <h2 className="text-lg font-semibold">OpenAI categorisation</h2>
+        <p className="text-sm text-slate-600">
+          Suggestions are working-paper help. You remain responsible for the YA
+          file. The key stays in memory until this page is reloaded.
+        </p>
+        <label className="block text-sm">
+          <span className="mb-1 block text-slate-600">OpenAI API key</span>
+          <input
+            type="password"
+            autoComplete="off"
+            className={inputClass}
+            value={apiKey}
+            onChange={(event) => setApiKey(event.target.value)}
+          />
+        </label>
+        <button
+          type="button"
+          disabled={!canAnalyseWithOpenAi(apiKey) || analysingId != null}
+          className="px-4 py-2 rounded-lg bg-brand text-white text-sm font-medium disabled:opacity-60"
+          onClick={() => {
+            void analyseLines(
+              yearLines.filter((line) => isExpenseLikeKind(line.kind)),
+            );
+          }}
+        >
+          {analysingId ? "Analysing…" : "Analyse with OpenAI"}
+        </button>
+        {!canAnalyseWithOpenAi(apiKey) ? (
+          <p className="text-sm text-slate-500">
+            Enter an OpenAI API key to analyse ledger categories.
+          </p>
+        ) : null}
+      </section>
+
       <section className="mb-8">
         <h2 className="text-lg font-semibold mb-3">Ledger lines</h2>
         {yearLines.length === 0 ? (
@@ -331,9 +474,34 @@ export function TaxLedgerPage() {
                       {line.source}
                       {attachment ? ` · ${attachment.original_filename}` : ""}
                     </p>
+                    {isExpenseLikeKind(line.kind) ? (
+                      <p className="text-sm text-slate-600">
+                        {expenseHeadLabel(line.expense_head)}
+                        {line.statement_description
+                          ? ` · ${line.statement_description}`
+                          : ""}
+                      </p>
+                    ) : null}
+                    {reviewErrors[line.id] ? (
+                      <p className="text-sm text-red-500">{reviewErrors[line.id]}</p>
+                    ) : null}
                   </div>
                   <div className="flex items-center gap-3">
                     <p className="font-medium">{formatRm(line.amount)}</p>
+                    {isExpenseLikeKind(line.kind) ? (
+                      <button
+                        type="button"
+                        disabled={
+                          !canAnalyseWithOpenAi(apiKey) || analysingId != null
+                        }
+                        className="text-xs text-brand disabled:opacity-60"
+                        onClick={() => {
+                          void analyseLines([line]);
+                        }}
+                      >
+                        {analysingId === line.id ? "Analysing…" : "Analyse"}
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       disabled={deletingId === line.id}
@@ -346,6 +514,120 @@ export function TaxLedgerPage() {
                     </button>
                   </div>
                 </div>
+                {reviews
+                  .filter((review) => review.lineId === line.id)
+                  .map((review) => (
+                    <div
+                      key={review.lineId}
+                      className="mt-3 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3"
+                    >
+                      <p className="text-sm text-slate-700">
+                        Current: {expenseHeadLabel(line.expense_head)} ·{" "}
+                        {KIND_LABELS_LEDGER[line.kind]}
+                      </p>
+                      <p className="text-sm text-slate-600">
+                        {review.suggestion.category_valid
+                          ? "Current category looks acceptable."
+                          : "Current category should be reviewed."}{" "}
+                        {review.suggestion.reason}
+                      </p>
+                      <label className="block text-sm">
+                        <span className="mb-1 block text-slate-600">
+                          Suggested expense head
+                        </span>
+                        <select
+                          className={inputClass}
+                          value={review.draftHead}
+                          onChange={(event) =>
+                            setReviews((current) =>
+                              current.map((item) =>
+                                item.lineId === review.lineId
+                                  ? { ...item, draftHead: event.target.value }
+                                  : item,
+                              ),
+                            )
+                          }
+                        >
+                          {EXPENSE_HEADS.map((head) => (
+                            <option key={head.id} value={head.id}>
+                              {head.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="block text-sm">
+                        <span className="mb-1 block text-slate-600">
+                          Statement description
+                        </span>
+                        <input
+                          className={inputClass}
+                          value={review.draftDescription}
+                          onChange={(event) =>
+                            setReviews((current) =>
+                              current.map((item) =>
+                                item.lineId === review.lineId
+                                  ? {
+                                      ...item,
+                                      draftDescription: event.target.value,
+                                    }
+                                  : item,
+                              ),
+                            )
+                          }
+                        />
+                      </label>
+                      <label className="block text-sm">
+                        <span className="mb-1 block text-slate-600">
+                          Suggested kind
+                        </span>
+                        <select
+                          className={inputClass}
+                          value={review.draftKind}
+                          onChange={(event) =>
+                            setReviews((current) =>
+                              current.map((item) =>
+                                item.lineId === review.lineId
+                                  ? {
+                                      ...item,
+                                      draftKind: event.target
+                                        .value as CategoriseSuggestion["suggested_kind"],
+                                    }
+                                  : item,
+                              ),
+                            )
+                          }
+                        >
+                          <option value="business_expense">Business expense</option>
+                          <option value="capital_purchase">Capital purchase</option>
+                          <option value="personal">Personal</option>
+                        </select>
+                      </label>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          className="px-3 py-1.5 rounded-lg bg-brand text-white text-sm font-medium"
+                          onClick={() => {
+                            void handleAcceptReview(review);
+                          }}
+                        >
+                          Accept
+                        </button>
+                        <button
+                          type="button"
+                          className="px-3 py-1.5 rounded-lg border border-slate-200 text-sm"
+                          onClick={() =>
+                            setReviews((current) =>
+                              current.filter(
+                                (item) => item.lineId !== review.lineId,
+                              ),
+                            )
+                          }
+                        >
+                          Keep current
+                        </button>
+                      </div>
+                    </div>
+                  ))}
               </li>
               );
             })}
@@ -414,6 +696,12 @@ export function TaxLedgerPage() {
                   kind: event.target.value,
                   relief_type:
                     event.target.value === "relief" ? current.relief_type : "",
+                  expense_head:
+                    event.target.value === "capital_purchase"
+                      ? "capital_purchase"
+                      : event.target.value === "business_expense"
+                        ? current.expense_head
+                        : "",
                 }))
               }
               required
@@ -425,6 +713,38 @@ export function TaxLedgerPage() {
               ))}
             </select>
           </label>
+          {(form.kind === "business_expense" ||
+            form.kind === "capital_purchase") && (
+            <label className="block text-sm">
+              <span className="mb-1 block text-slate-600">
+                Expense head (optional)
+              </span>
+              <select
+                className={inputClass}
+                value={form.expense_head ?? ""}
+                onChange={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    expense_head: event.target.value,
+                    kind:
+                      event.target.value === "capital_purchase"
+                        ? "capital_purchase"
+                        : current.kind === "capital_purchase" &&
+                            event.target.value !== "capital_purchase"
+                          ? "business_expense"
+                          : current.kind,
+                  }))
+                }
+              >
+                <option value="">Leave blank</option>
+                {EXPENSE_HEADS.map((head) => (
+                  <option key={head.id} value={head.id}>
+                    {head.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {form.kind === "relief" && (
             <label className="block text-sm">
               <span className="mb-1 block text-slate-600">Relief type</span>

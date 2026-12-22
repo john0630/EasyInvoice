@@ -59,6 +59,7 @@ function createDefaultInvoice(): SelfBilledInvoice {
     ),
     supplier: emptySelfBilledSupplier(),
     line_items: [emptySelfBilledLine("other")],
+    expense_head: "",
   };
 }
 

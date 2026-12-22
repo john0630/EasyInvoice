@@ -22,7 +22,7 @@ Header navigation: **Home**, **Tax** (`/tax/wizard`), **Vault**, **Ledger**, **D
 
 - **Tax wizard** (`/tax/wizard`) — first-time filing guide with clickable steps 1–7: about you, income, salary, business, other income, reliefs, and review
 - **Vault** (`/tax/vault`) — upload and classify receipts, invoices, bills, EA forms, and bank statements
-- **Ledger** (`/tax/ledger`) — income, expense, relief, and other lines; optional import of saved invoices and receipts as business income, and ready self-billed invoices as business expenses with the PDF stored in the vault
+- **Ledger** (`/tax/ledger`) — income, expense, relief, and other lines; optional import of saved invoices and receipts as business income, and ready self-billed invoices as business expenses with the PDF stored in the vault. An OpenAI API key can be entered for this browser session to suggest expense heads and statement descriptions; suggestions are saved only after you accept them.
 - **Statements** (`/tax/statements`) — Form B profit and loss, balance sheet, and capital account
 - **MyTax pack** (`/tax/pack`) — tax computation, relief schedule, Form BE or Form B field map, statements when Form B applies, evidence index, and PCB / rebate / zakat summary
 
@@ -171,7 +171,7 @@ A **Local mode** badge appears in the header. Documents, saved contacts, and tax
 1. Open the homepage tax dashboard. If no profile exists, choose **Start tax wizard**.
 2. Complete the wizard: residency, income sources (Form BE or Form B), EA/EC figures, business books when Form B applies, other income, and reliefs.
 3. Upload evidence in **Vault** and classify each file.
-4. Review or add lines in **Ledger**. Saved invoices and receipts can be imported as business income.
+4. Review or add lines in **Ledger**. Saved invoices and receipts can be imported as business income. Self-billed invoices and manual expense lines can carry an optional expense head. To ask OpenAI to suggest or check a head, paste your API key on the ledger for this session only. Categorisation uses `pnpm dev` so the local proxy can reach OpenAI.
 5. For Form B, open **Statements** to review P&L, balance sheet, and capital account.
 6. Open **MyTax pack**, generate the downloads, then log in to MyTax, open e-Filing, and enter the mapped figures. Keep the file for 7 years.
 
@@ -188,7 +188,7 @@ Invoice creation lives under **Documents**.
 5. Click **Save** to store the document.
 6. Click **Download PDF** or **Print**.
 
-Self-billed invoices are created from **Self-billed**.
+Self-billed invoices are created from **Self-billed**. The editor has an optional **Expense head** for later ledger and statement categorisation.
 
 ### Local mode tips
 

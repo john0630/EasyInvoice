@@ -271,6 +271,48 @@ describe("buildManualLedgerLine", () => {
     });
   });
 
+  it("saves a business expense with a blank expense head", () => {
+    const result = buildManualLedgerLine({
+      date: "2026-06-10",
+      description: "Office supplies",
+      amount: "45.50",
+      kind: "business_expense",
+      expense_head: "",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.line.expense_head).toBe("");
+  });
+
+  it("sets kind to capital purchase when that head is chosen", () => {
+    const result = buildManualLedgerLine({
+      date: "2026-03-29",
+      description: "Yamaha Tracer 9 GT",
+      amount: "53000",
+      kind: "business_expense",
+      expense_head: "capital_purchase",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.line).toMatchObject({
+      kind: "capital_purchase",
+      expense_head: "capital_purchase",
+      tax_treatment: "taxable",
+    });
+  });
+
+  it("rejects an unknown expense head", () => {
+    expect(
+      buildManualLedgerLine({
+        date: "2026-06-10",
+        description: "Office supplies",
+        amount: "45.50",
+        kind: "business_expense",
+        expense_head: "supplies",
+      }),
+    ).toEqual({ ok: false, error: "Unknown expense head" });
+  });
+
   it("rejects a missing description", () => {
     expect(
       buildManualLedgerLine({
