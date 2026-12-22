@@ -125,7 +125,10 @@ const RELIEF_PROMPTS: Record<string, string> = {
 };
 
 export function formatRm(amount: number): string {
-  return `RM${amount.toLocaleString("en-MY", { maximumFractionDigits: 2 })}`;
+  const formatted = Math.abs(amount).toLocaleString("en-MY", {
+    maximumFractionDigits: 2,
+  });
+  return amount < 0 ? `-RM${formatted}` : `RM${formatted}`;
 }
 
 export function lifestyleReliefPrompt(remaining: number, cap: number): string {

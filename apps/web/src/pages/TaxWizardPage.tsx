@@ -10,6 +10,8 @@ import {
   YA2026_DONATION_LIMIT_RATE,
   YA2026_RELIEF_CAPS,
 } from "@easy-invoice/tax";
+import { TaxBusinessBooksGuide } from "@/components/tax/TaxBusinessBooksGuide";
+import { TaxHousingReliefCard } from "@/components/tax/TaxHousingReliefCard";
 import {
   WizardChoice,
   WizardField,
@@ -39,6 +41,13 @@ import {
   yaHasIncomeSource,
   yaReadyForComputation,
 } from "@/lib/taxProfileDefaults";
+import {
+  buildWizardBooksLine,
+  otherBooksAmountFromLedger,
+  suggestedOpeningCapital,
+  wizardBooksAmountFromLedger,
+  wizardBooksLineId,
+} from "@/lib/taxBusinessBooksGuide";
 import {
   deleteLedgerLine,
   loadTaxState,
@@ -71,6 +80,8 @@ type WizardDraft = {
   books: TaxBooks;
   otherIncomeExcludingRental: number;
   reliefSpend: Record<string, number>;
+  capitalPurchases: number;
+  drawings: number;
 };
 
 function moneyValue(value: number | null | undefined): string {
@@ -97,6 +108,12 @@ function loadDraft(): WizardDraft {
     books,
     otherIncomeExcludingRental: Math.max(year.other_income - rental, 0),
     reliefSpend,
+    capitalPurchases: wizardBooksAmountFromLedger(
+      state.ledger,
+      DEFAULT_YA,
+      "capital_purchase",
+    ),
+    drawings: wizardBooksAmountFromLedger(state.ledger, DEFAULT_YA, "drawing"),
   };
 }
 
@@ -132,6 +149,8 @@ export function TaxWizardPage() {
   const [draft, setDraft] = useState<WizardDraft>(loadDraft);
   const [saving, setSaving] = useState(false);
   const [showIntro, setShowIntro] = useState(() => !introDismissed());
+  const [firstYearBusiness, setFirstYearBusiness] = useState(false);
+  const [housingSpaDate, setHousingSpaDate] = useState("");
 
   useEffect(() => {
     setDraft(loadDraft());
@@ -148,12 +167,18 @@ export function TaxWizardPage() {
   const businessExpenses = state.ledger
     .filter((line) => line.ya === DEFAULT_YA && line.kind === "business_expense")
     .reduce((sum, line) => sum + line.amount, 0);
-  const capitalPurchases = state.ledger
-    .filter((line) => line.ya === DEFAULT_YA && line.kind === "capital_purchase")
-    .reduce((sum, line) => sum + line.amount, 0);
-  const drawings = state.ledger
-    .filter((line) => line.ya === DEFAULT_YA && line.kind === "drawing")
-    .reduce((sum, line) => sum + line.amount, 0);
+  const otherCapitalPurchases = otherBooksAmountFromLedger(
+    state.ledger,
+    DEFAULT_YA,
+    "capital_purchase",
+  );
+  const otherDrawings = otherBooksAmountFromLedger(
+    state.ledger,
+    DEFAULT_YA,
+    "drawing",
+  );
+  const capitalPurchases = otherCapitalPurchases + draft.capitalPurchases;
+  const drawings = otherDrawings + draft.drawings;
   const businessIncomeLines = state.ledger.filter(
     (line) => line.ya === DEFAULT_YA && line.kind === "business_income",
   ).length;
@@ -328,6 +353,25 @@ export function TaxWizardPage() {
         );
       } else {
         await deleteLedgerLine(id);
+      }
+    }
+    if (nextYear.form === "B") {
+      for (const kind of ["capital_purchase", "drawing"] as const) {
+        const amount =
+          kind === "capital_purchase" ? draft.capitalPurchases : draft.drawings;
+        const id = wizardBooksLineId(DEFAULT_YA, kind);
+        if (amount > 0) {
+          await saveLedgerLine(
+            buildWizardBooksLine({
+              ya: DEFAULT_YA,
+              kind,
+              amount,
+              existing: ledger.find((line) => line.id === id) ?? null,
+            }),
+          );
+        } else {
+          await deleteLedgerLine(id);
+        }
       }
     }
     setDraft((current) => ({ ...current, year: nextYear }));
@@ -896,115 +940,51 @@ export function TaxWizardPage() {
                     total here. Upload invoices and receipts in the vault. If this
                     is your first year, you can leave opening books at 0.
                   </WizardHelp>
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    <Link
-                      to="/tax/ledger"
-                      className="rounded-xl border border-slate-200 px-4 py-3 hover:bg-slate-50"
-                    >
-                      <p className="text-sm font-semibold text-brand">
-                        Add business income
-                      </p>
-                      <p className="mt-1 text-xs text-slate-500">
-                        Sales, invoices, and receipts you issued.
-                      </p>
-                    </Link>
-                    <Link
-                      to="/tax/ledger"
-                      className="rounded-xl border border-slate-200 px-4 py-3 hover:bg-slate-50"
-                    >
-                      <p className="text-sm font-semibold text-brand">
-                        Add business expenses
-                      </p>
-                      <p className="mt-1 text-xs text-slate-500">
-                        Costs of running the business.
-                      </p>
-                    </Link>
-                    <Link
-                      to="/tax/vault"
-                      className="rounded-xl border border-slate-200 px-4 py-3 hover:bg-slate-50"
-                    >
-                      <p className="text-sm font-semibold text-brand">
-                        Upload evidence
-                      </p>
-                      <p className="mt-1 text-xs text-slate-500">
-                        Keep PDFs or photos of invoices and receipts.
-                      </p>
-                    </Link>
-                  </div>
-                  <div className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">
-                    Ledger so far: {businessIncomeLines} income line
-                    {businessIncomeLines === 1 ? "" : "s"} · income{" "}
-                    {formatRm(businessIncome)} · expenses {formatRm(businessExpenses)}
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-semibold text-slate-800">
-                      Opening and closing books
-                    </h3>
-                    <p className="mt-1 text-xs leading-5 text-slate-500">
-                      These are simple balances at the start and end of the year.
-                      Cash is money in hand or bank. Receivables are amounts
-                      customers still owe you. Payables are amounts you still owe.
-                    </p>
-                  </div>
-                  <div className="grid sm:grid-cols-2 gap-4">
-                    {(
-                      [
-                        ["opening_cash", "Opening cash", "Money in the business at 1 January."],
-                        ["opening_receivables", "Opening receivables", "Unpaid customer invoices at 1 January."],
-                        ["opening_payables", "Opening payables", "Unpaid supplier bills at 1 January."],
-                        ["opening_assets", "Opening assets", "Equipment and other business assets at 1 January."],
-                        ["opening_capital", "Opening capital", "Owner's stake in the business at 1 January."],
-                        ["closing_receivables", "Closing receivables", "Unpaid customer invoices at 31 December."],
-                        ["closing_payables", "Closing payables", "Unpaid supplier bills at 31 December."],
-                      ] as const
-                    ).map(([key, label, hint]) => (
-                      <WizardField key={key} label={`${label} (MYR)`} hint={hint}>
-                        <input
-                          type="number"
-                          min={0}
-                          step={0.01}
-                          className={wizardInputClass}
-                          value={draft.books[key]}
-                          onChange={(e) =>
-                            setBooks({ [key]: parseAmount(e.target.value) })
-                          }
-                        />
-                      </WizardField>
-                    ))}
-                  </div>
-                  <WizardField
-                    label="Capital allowance (MYR)"
-                    hint="A tax deduction for business equipment. Leave 0 if you are unsure or had no qualifying assets."
-                    optional
-                  >
-                    <input
-                      type="number"
-                      min={0}
-                      step={0.01}
-                      className={wizardInputClass}
-                      value={draft.year.capital_allowance}
-                      onChange={(e) =>
-                        setYear({ capital_allowance: parseAmount(e.target.value) })
-                      }
-                    />
-                  </WizardField>
-                  <label className="flex items-start gap-2 text-sm text-slate-700">
-                    <input
-                      type="checkbox"
-                      className="mt-1"
-                      checked={draft.year.zero_business_confirmed}
-                      onChange={(e) =>
-                        setYear({ zero_business_confirmed: e.target.checked })
-                      }
-                    />
-                    <span>
-                      The business had no income this year
-                      <span className="mt-0.5 block text-xs text-slate-500">
-                        Tick this only if there were genuinely no sales. You still
-                        file Form B if you selected business income.
-                      </span>
-                    </span>
-                  </label>
+                  <TaxBusinessBooksGuide
+                    firstYear={firstYearBusiness}
+                    books={draft.books}
+                    capitalAllowance={draft.year.capital_allowance}
+                    wizardCapitalPurchases={draft.capitalPurchases}
+                    wizardDrawings={draft.drawings}
+                    otherCapitalPurchases={otherCapitalPurchases}
+                    otherDrawings={otherDrawings}
+                    businessIncome={businessIncome}
+                    businessExpenses={businessExpenses}
+                    incomeLines={businessIncomeLines}
+                    statements={statements}
+                    zeroBusinessConfirmed={draft.year.zero_business_confirmed}
+                    onFirstYear={setFirstYearBusiness}
+                    onBooks={setBooks}
+                    onCapitalAllowance={(value) =>
+                      setYear({ capital_allowance: value })
+                    }
+                    onWizardCapitalPurchases={(value) =>
+                      setDraft((current) => ({
+                        ...current,
+                        capitalPurchases: value,
+                      }))
+                    }
+                    onWizardDrawings={(value) =>
+                      setDraft((current) => ({ ...current, drawings: value }))
+                    }
+                    onZeroBusiness={(value) =>
+                      setYear({ zero_business_confirmed: value })
+                    }
+                    onUseSuggestedCapital={() =>
+                      setBooks({
+                        opening_capital: suggestedOpeningCapital(draft.books),
+                      })
+                    }
+                    onClearOpenings={() =>
+                      setBooks({
+                        opening_cash: 0,
+                        opening_receivables: 0,
+                        opening_payables: 0,
+                        opening_assets: 0,
+                        opening_capital: 0,
+                      })
+                    }
+                  />
                 </>
               )}
             </>
@@ -1252,7 +1232,7 @@ export function TaxWizardPage() {
                 )}
                 .
               </div>
-              {RELIEF_GUIDE_GROUPS.map((group) => (
+              {RELIEF_GUIDE_GROUPS.filter((group) => group.id !== "housing").map((group) => (
                 <section key={group.id} className="space-y-3">
                   <div>
                     <h3 className="text-sm font-semibold text-slate-800">
@@ -1325,40 +1305,39 @@ export function TaxWizardPage() {
                   Childcare is registered care for a child aged 6 or below, or
                   registered daily or after-school care up to age 12
                 </label>
-                <label className="flex items-start gap-2 text-sm text-slate-700">
-                  <input
-                    type="checkbox"
-                    className="mt-1"
-                    checked={draft.year.housing_first_home}
-                    onChange={(e) =>
-                      setYear({ housing_first_home: e.target.checked })
-                    }
-                  />
-                  Housing loan interest is for a first home
-                </label>
-                <label className="flex items-start gap-2 text-sm text-slate-700">
-                  <input
-                    type="checkbox"
-                    className="mt-1"
-                    checked={draft.year.housing_spa_eligible}
-                    onChange={(e) =>
-                      setYear({ housing_spa_eligible: e.target.checked })
-                    }
-                  />
-                  SPA date is from 1 January 2025 to 31 December 2027
-                </label>
-                <label className="flex items-start gap-2 text-sm text-slate-700">
-                  <input
-                    type="checkbox"
-                    className="mt-1"
-                    checked={draft.year.housing_first_three_yas}
-                    onChange={(e) =>
-                      setYear({ housing_first_three_yas: e.target.checked })
-                    }
-                  />
-                  This is one of the first 3 consecutive years of assessment
-                </label>
               </div>
+              <TaxHousingReliefCard
+                firstHome={draft.year.housing_first_home}
+                spaEligible={draft.year.housing_spa_eligible}
+                firstThreeYas={draft.year.housing_first_three_yas}
+                spaDate={housingSpaDate}
+                propertyPrice={spend.housing_property_price ?? 0}
+                interestPaid={spend.housing_loan_interest ?? 0}
+                onFirstHome={(value) => setYear({ housing_first_home: value })}
+                onSpaDate={setHousingSpaDate}
+                onSpaEligible={(value) => setYear({ housing_spa_eligible: value })}
+                onFirstThreeYas={(value) =>
+                  setYear({ housing_first_three_yas: value })
+                }
+                onPropertyPrice={(value) =>
+                  setDraft((current) => ({
+                    ...current,
+                    reliefSpend: {
+                      ...current.reliefSpend,
+                      housing_property_price: value,
+                    },
+                  }))
+                }
+                onInterestPaid={(value) =>
+                  setDraft((current) => ({
+                    ...current,
+                    reliefSpend: {
+                      ...current.reliefSpend,
+                      housing_loan_interest: value,
+                    },
+                  }))
+                }
+              />
               <WizardField
                 label="Approved donations (MYR)"
                 hint="Only donations to approved institutions. The deduction is limited to 10% of income."

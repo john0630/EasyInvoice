@@ -45,6 +45,10 @@ describe("formatRm", () => {
     expect(formatRm(800)).toBe("RM800");
     expect(formatRm(2500)).toBe("RM2,500");
   });
+
+  it("puts the minus sign before RM for negative amounts", () => {
+    expect(formatRm(-54500)).toBe("-RM54,500");
+  });
 });
 
 describe("lifestyleReliefPrompt", () => {
