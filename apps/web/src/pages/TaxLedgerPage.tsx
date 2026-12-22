@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { KIND_LABELS, type DocumentKind } from "@easy-invoice/shared";
@@ -13,12 +13,17 @@ import {
   importDocumentAsBusinessIncome,
 } from "@/lib/taxImport";
 import {
+  DEFAULT_LEDGER_PAGE_SIZE,
+  LEDGER_PAGE_SIZES,
   LEDGER_YA,
   MANUAL_LEDGER_KINDS,
   WIZARD_LEDGER_KIND_COPY,
   buildManualLedgerLine,
+  isLedgerPageSize,
   ledgerAttachmentForLine,
   ledgerLinesForYa,
+  ledgerPageForLineId,
+  paginateLedgerLines,
   listIncomeImportDocuments,
   listSelfBilledExpenseImportDocuments,
   type ImportListDocument,
@@ -41,6 +46,7 @@ import {
 import { DEFAULT_YA, RELIEF_SPEND_FIELDS, emptyTaxYear } from "@/lib/taxProfileDefaults";
 import { syncAcceptedCategoryToSources } from "@/lib/taxCategorySync";
 import { deleteLedgerRecord } from "@/lib/taxLedgerDelete";
+import { saveManualLedgerLineWithAttachment } from "@/lib/taxManualLedgerSave";
 import {
   loadTaxState,
   saveLedgerLine,
@@ -153,6 +159,17 @@ export function TaxLedgerPage() {
   const [analysingId, setAnalysingId] = useState<string | null>(null);
   const [reviews, setReviews] = useState<LineReview[]>([]);
   const [reviewErrors, setReviewErrors] = useState<Record<string, string>>({});
+  const [ledgerPage, setLedgerPage] = useState(1);
+  const [ledgerPageSize, setLedgerPageSize] = useState(DEFAULT_LEDGER_PAGE_SIZE);
+  const ledgerLinesRef = useRef<HTMLElement | null>(null);
+  const scrollLedgerLinesAfterPageChange = useRef(false);
+  const attachmentInputRef = useRef<HTMLInputElement | null>(null);
+  const [attachment, setAttachment] = useState<File | null>(null);
+
+  const goToLedgerPage = (page: number) => {
+    scrollLedgerLinesAfterPageChange.current = true;
+    setLedgerPage(page);
+  };
 
   const reloadLedger = () => {
     const state = loadTaxState();
@@ -212,6 +229,40 @@ export function TaxLedgerPage() {
     () => ledgerLinesForYa(ledger, LEDGER_YA),
     [ledger],
   );
+  const pagedLines = useMemo(
+    () => paginateLedgerLines(yearLines, ledgerPage, ledgerPageSize),
+    [yearLines, ledgerPage, ledgerPageSize],
+  );
+
+  useEffect(() => {
+    if (pagedLines.page !== ledgerPage) setLedgerPage(pagedLines.page);
+  }, [pagedLines.page, ledgerPage]);
+
+  useEffect(() => {
+    if (!scrollLedgerLinesAfterPageChange.current) return;
+    scrollLedgerLinesAfterPageChange.current = false;
+    ledgerLinesRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [ledgerPage, pagedLines.items]);
+
+  useEffect(() => {
+    const showHashedLine = () => {
+      const hash = window.location.hash;
+      if (!hash.startsWith("#ledger-line-")) return;
+      const lineId = hash.slice("#ledger-line-".length);
+      const page = ledgerPageForLineId(yearLines, lineId, ledgerPageSize);
+      if (page) setLedgerPage(page);
+    };
+    showHashedLine();
+    window.addEventListener("hashchange", showHashedLine);
+    return () => window.removeEventListener("hashchange", showHashedLine);
+  }, [yearLines, ledgerPageSize]);
+
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (!hash.startsWith("#ledger-line-")) return;
+    document.getElementById(hash.slice(1))?.scrollIntoView({ block: "center" });
+  }, [pagedLines.page, pagedLines.items]);
+
   const importItems = useMemo(
     () => listIncomeImportDocuments(docs, ledger, LEDGER_YA),
     [docs, ledger],
@@ -234,9 +285,11 @@ export function TaxLedgerPage() {
     }
     setSaving(true);
     try {
-      await saveLedgerLine(result.line);
+      await saveManualLedgerLineWithAttachment(result.line, attachment);
       reloadLedger();
       setForm({ ...EMPTY_FORM, date: todayIso(), expense_head: "" });
+      setAttachment(null);
+      if (attachmentInputRef.current) attachmentInputRef.current.value = "";
       toast.success("Ledger line saved");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Save failed");
@@ -439,13 +492,36 @@ export function TaxLedgerPage() {
         ) : null}
       </section>
 
-      <section className="mb-8">
-        <h2 className="text-lg font-semibold mb-3">Ledger lines</h2>
+      <section ref={ledgerLinesRef} id="ledger-lines" className="mb-8 scroll-mt-4">
+        <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+          <h2 className="text-lg font-semibold">Ledger lines</h2>
+          {yearLines.length > 0 ? (
+            <label className="text-sm text-slate-600">
+              <span className="mr-2">Lines per page</span>
+              <select
+                className="rounded-lg border border-slate-200 px-2 py-1 text-sm"
+                value={ledgerPageSize}
+                onChange={(event) => {
+                  const nextSize = Number(event.target.value);
+                  if (!isLedgerPageSize(nextSize)) return;
+                  setLedgerPageSize(nextSize);
+                  setLedgerPage(1);
+                }}
+              >
+                {LEDGER_PAGE_SIZES.map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+        </div>
         {yearLines.length === 0 ? (
           <p className="text-sm text-slate-500">No ledger lines for YA {LEDGER_YA} yet.</p>
         ) : (
           <ul className="space-y-2">
-            {yearLines.map((line) => {
+            {pagedLines.items.map((line) => {
               const attachment = ledgerAttachmentForLine(line, vault);
               const previewUrl = attachment ? taxUploadUrl(attachment.id) : "";
               return (
@@ -633,6 +709,38 @@ export function TaxLedgerPage() {
             })}
           </ul>
         )}
+        {yearLines.length > 0 ? (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
+            <p>
+              Showing {(pagedLines.page - 1) * pagedLines.pageSize + 1}–
+              {Math.min(pagedLines.page * pagedLines.pageSize, pagedLines.total)} of{" "}
+              {pagedLines.total}
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-60"
+                disabled={pagedLines.page <= 1}
+                onClick={() => goToLedgerPage(Math.max(1, pagedLines.page - 1))}
+              >
+                Previous
+              </button>
+              <span>
+                Page {pagedLines.page} of {pagedLines.pageCount}
+              </span>
+              <button
+                type="button"
+                className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-60"
+                disabled={pagedLines.page >= pagedLines.pageCount}
+                onClick={() =>
+                  goToLedgerPage(Math.min(pagedLines.pageCount, pagedLines.page + 1))
+                }
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        ) : null}
       </section>
 
       <section className="mb-8">
@@ -745,6 +853,29 @@ export function TaxLedgerPage() {
               </select>
             </label>
           )}
+          <label className="block text-sm">
+            <span className="mb-1 block text-slate-600">
+              Attachment / evidence (optional)
+            </span>
+            <input
+              ref={attachmentInputRef}
+              type="file"
+              accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
+              className={inputClass}
+              onChange={(event) =>
+                setAttachment(event.target.files?.[0] ?? null)
+              }
+            />
+            <span className="mt-1 block text-xs text-slate-500">
+              PDF, JPG, PNG, or WEBP up to 10 MB. The file is stored in the vault
+              and linked to this line.
+            </span>
+            {attachment ? (
+              <span className="mt-1 block text-xs text-slate-600">
+                Selected: {attachment.name}
+              </span>
+            ) : null}
+          </label>
           {form.kind === "relief" && (
             <label className="block text-sm">
               <span className="mb-1 block text-slate-600">Relief type</span>
@@ -780,74 +911,91 @@ export function TaxLedgerPage() {
       </section>
 
       <section className="mb-8">
-        <h2 className="text-lg font-semibold mb-3">Import invoices and receipts</h2>
-        <p className="text-sm text-slate-600 mb-3">
-          Saved YA {LEDGER_YA} invoices and receipts that are not yet imported
-          can be added as business income.
-        </p>
-        {!hasBusiness ? (
-          <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-            {FORM_BE_IMPORT_BLOCKED}
-          </p>
-        ) : null}
-        {duplicate && (
-          <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-            {duplicate.reason}
-            {duplicate.existingLineId ? (
-              <>
-                {" "}
-                <a
-                  href={`#ledger-line-${duplicate.existingLineId}`}
-                  className="font-medium text-brand"
-                >
-                  View existing line
-                </a>
-              </>
+        <details className="group rounded-lg border border-slate-200 bg-white">
+          <summary className="cursor-pointer list-none px-4 py-3 text-lg font-semibold text-slate-800 [&::-webkit-details-marker]:hidden">
+            <span className="flex items-center justify-between gap-3">
+              <span>
+                Import invoices and receipts
+                {importItems.length > 0 ? ` (${importItems.length})` : ""}
+              </span>
+              <span className="text-sm font-normal text-slate-500 group-open:hidden">
+                Expand
+              </span>
+              <span className="hidden text-sm font-normal text-slate-500 group-open:inline">
+                Collapse
+              </span>
+            </span>
+          </summary>
+          <div className="border-t border-slate-200 px-4 py-3">
+            <p className="text-sm text-slate-600 mb-3">
+              Saved YA {LEDGER_YA} invoices and receipts that are not yet imported
+              can be added as business income.
+            </p>
+            {!hasBusiness ? (
+              <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                {FORM_BE_IMPORT_BLOCKED}
+              </p>
             ) : null}
-          </p>
-        )}
-        {importItems.length === 0 ? (
-          <p className="text-sm text-slate-500">
-            No saved invoices or receipts to import.
-          </p>
-        ) : (
-          <ul className="space-y-2">
-            {importItems.map((item) => {
-              const kindLabel =
-                KIND_LABELS[item.doc.kind as DocumentKind] ?? item.doc.kind;
-              return (
-                <li
-                  key={item.doc.id}
-                  className="rounded-lg border border-slate-200 bg-white px-4 py-3"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <p className="font-medium text-slate-800">
-                        {kindLabel} {item.doc.number}
-                      </p>
-                      <p className="text-sm text-slate-500">
-                        {item.doc.issue_date} · {formatRm(importAmount(item.doc))}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={!hasBusiness || importingId === item.doc.id}
-                      className="px-3 py-1.5 rounded-lg bg-brand text-white text-sm font-medium disabled:opacity-60"
-                      onClick={() => handleImport(item.doc)}
+            {duplicate && (
+              <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                {duplicate.reason}
+                {duplicate.existingLineId ? (
+                  <>
+                    {" "}
+                    <a
+                      href={`#ledger-line-${duplicate.existingLineId}`}
+                      className="font-medium text-brand"
                     >
-                      {importingId === item.doc.id ? "Importing…" : "Import"}
-                    </button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        <p className="mt-4 text-sm">
-          <Link to="/documents" className="text-brand font-medium">
-            Open documents
-          </Link>
-        </p>
+                      View existing line
+                    </a>
+                  </>
+                ) : null}
+              </p>
+            )}
+            {importItems.length === 0 ? (
+              <p className="text-sm text-slate-500">
+                No saved invoices or receipts to import.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {importItems.map((item) => {
+                  const kindLabel =
+                    KIND_LABELS[item.doc.kind as DocumentKind] ?? item.doc.kind;
+                  return (
+                    <li
+                      key={item.doc.id}
+                      className="rounded-lg border border-slate-200 bg-white px-4 py-3"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <p className="font-medium text-slate-800">
+                            {kindLabel} {item.doc.number}
+                          </p>
+                          <p className="text-sm text-slate-500">
+                            {item.doc.issue_date} · {formatRm(importAmount(item.doc))}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!hasBusiness || importingId === item.doc.id}
+                          className="px-3 py-1.5 rounded-lg bg-brand text-white text-sm font-medium disabled:opacity-60"
+                          onClick={() => handleImport(item.doc)}
+                        >
+                          {importingId === item.doc.id ? "Importing…" : "Import"}
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            <p className="mt-4 text-sm">
+              <Link to="/documents" className="text-brand font-medium">
+                Open documents
+              </Link>
+            </p>
+          </div>
+        </details>
       </section>
 
       <section>

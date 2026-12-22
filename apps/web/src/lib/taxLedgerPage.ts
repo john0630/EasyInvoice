@@ -13,6 +13,50 @@ import type {
 
 export const LEDGER_YA = 2026;
 
+export const LEDGER_PAGE_SIZES = [10, 20, 50, 100] as const;
+export type LedgerPageSize = (typeof LEDGER_PAGE_SIZES)[number];
+export const DEFAULT_LEDGER_PAGE_SIZE: LedgerPageSize = 10;
+
+export function isLedgerPageSize(value: number): value is LedgerPageSize {
+  return (LEDGER_PAGE_SIZES as readonly number[]).includes(value);
+}
+
+export function paginateLedgerLines<T>(
+  lines: T[],
+  page: number,
+  pageSize: number,
+): {
+  items: T[];
+  page: number;
+  pageCount: number;
+  total: number;
+  pageSize: number;
+} {
+  const size = pageSize > 0 ? pageSize : DEFAULT_LEDGER_PAGE_SIZE;
+  const total = lines.length;
+  const pageCount = Math.max(1, Math.ceil(total / size) || 1);
+  const safePage = Math.min(Math.max(1, Math.floor(page) || 1), pageCount);
+  const start = (safePage - 1) * size;
+  return {
+    items: lines.slice(start, start + size),
+    page: safePage,
+    pageCount,
+    total,
+    pageSize: size,
+  };
+}
+
+export function ledgerPageForLineId(
+  lines: { id: string }[],
+  lineId: string,
+  pageSize: number,
+): number | null {
+  const index = lines.findIndex((line) => line.id === lineId);
+  if (index < 0) return null;
+  const size = pageSize > 0 ? pageSize : DEFAULT_LEDGER_PAGE_SIZE;
+  return Math.floor(index / size) + 1;
+}
+
 export const LEDGER_KINDS: TaxLedgerKind[] = [
   "employment",
   "business_income",

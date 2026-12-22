@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  LEDGER_PAGE_SIZES,
   LEDGER_YA,
   buildManualLedgerLine,
   ledgerAttachmentForLine,
   ledgerLinesForYa,
+  ledgerPageForLineId,
   listIncomeImportDocuments,
   listSelfBilledExpenseImportDocuments,
+  paginateLedgerLines,
   taxTreatmentForKind,
 } from "./taxLedgerPage";
 
@@ -330,5 +333,56 @@ describe("taxTreatmentForKind", () => {
     expect(taxTreatmentForKind("relief")).toBe("relief");
     expect(taxTreatmentForKind("personal")).toBe("non_claimable");
     expect(taxTreatmentForKind("business_income")).toBe("taxable");
+  });
+});
+
+describe("paginateLedgerLines", () => {
+  const lines = Array.from({ length: 25 }, (_, index) => ({
+    id: `line-${index + 1}`,
+  }));
+
+  it("returns the requested page of lines", () => {
+    expect(paginateLedgerLines(lines, 2, 10)).toEqual({
+      items: lines.slice(10, 20),
+      page: 2,
+      pageCount: 3,
+      total: 25,
+      pageSize: 10,
+    });
+  });
+
+  it("clamps a page past the last page", () => {
+    expect(paginateLedgerLines(lines, 9, 10).page).toBe(3);
+    expect(paginateLedgerLines(lines, 9, 10).items).toEqual(lines.slice(20));
+  });
+
+  it("keeps an empty ledger on page 1", () => {
+    expect(paginateLedgerLines([], 4, 20)).toEqual({
+      items: [],
+      page: 1,
+      pageCount: 1,
+      total: 0,
+      pageSize: 20,
+    });
+  });
+
+  it("allows 10, 20, 50, and 100 lines per page", () => {
+    expect(LEDGER_PAGE_SIZES).toEqual([10, 20, 50, 100]);
+  });
+});
+
+describe("ledgerPageForLineId", () => {
+  const lines = Array.from({ length: 25 }, (_, index) => ({
+    id: `line-${index + 1}`,
+  }));
+
+  it("finds the page that contains a ledger line", () => {
+    expect(ledgerPageForLineId(lines, "line-1", 10)).toBe(1);
+    expect(ledgerPageForLineId(lines, "line-11", 10)).toBe(2);
+    expect(ledgerPageForLineId(lines, "line-25", 10)).toBe(3);
+  });
+
+  it("returns null when the line is missing", () => {
+    expect(ledgerPageForLineId(lines, "missing", 10)).toBeNull();
   });
 });

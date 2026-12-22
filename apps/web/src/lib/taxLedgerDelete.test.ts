@@ -161,6 +161,48 @@ describe("deleteLedgerRecord", () => {
     expect(items.map((item) => item.invoice.id)).toEqual(["sbi-1"]);
   });
 
+  it("keeps a manual line attachment and marks it unclassified when the line is deleted", async () => {
+    const attachedLine: TaxLedgerLine = {
+      ...manualLine,
+      vault_file_id: "vault-manual-1",
+    };
+    await saveLedgerLine(attachedLine);
+    await saveTaxVaultFile({
+      id: "vault-manual-1",
+      ya: 2026,
+      original_filename: "supplies.pdf",
+      mime_type: "application/pdf",
+      category: "business-expense",
+      relief_type: null,
+      date: "2026-06-10",
+      amount: 45.5,
+      description: "Office supplies",
+      storage_path: "data/tax-uploads/2026/business-expense/vault-manual-1-supplies.pdf",
+    });
+    await deleteLedgerRecord(attachedLine, {
+      unclassifyVaultFile: async (file) => {
+        await saveTaxVaultFile({
+          ...file,
+          category: "",
+          relief_type: null,
+          date: null,
+          amount: null,
+          description: "",
+        });
+      },
+    });
+    expect(loadTaxState().ledger).toEqual([]);
+    expect(loadTaxState().vault).toEqual([
+      expect.objectContaining({
+        id: "vault-manual-1",
+        original_filename: "supplies.pdf",
+        category: "",
+        amount: null,
+        description: "",
+      }),
+    ]);
+  });
+
   it("keeps an uploaded receipt and marks it unclassified when its ledger line is deleted", async () => {
     await saveLedgerLine(uploadLine);
     await saveTaxVaultFile(uploadVault);

@@ -54,7 +54,7 @@ export async function deleteLedgerRecord(
 
   if (!line.vault_file_id || !vaultFile) return;
 
-  if (line.source === "upload") {
+  if (line.source === "upload" || line.source === "manual") {
     await unclassify(unclassifiedVaultFile(vaultFile), vaultFile);
     return;
   }

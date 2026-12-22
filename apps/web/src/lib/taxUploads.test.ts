@@ -4,6 +4,7 @@ import {
   assertUploadAllowed,
   encodeTaxUploadFileNameHeader,
   fetchTaxUpload,
+  moveTaxUpload,
   taxUploadBackend,
   taxUploadStoragePath,
   uploadTaxFile,
@@ -154,5 +155,23 @@ describe("tax upload API availability", () => {
 
     const file = new File(["%PDF-1.1"], "ea.pdf", { type: "application/pdf" });
     await expect(uploadTaxFile(file, { ya: "2026" })).rejects.toThrow("File is empty");
+  });
+
+  it("moves an unclassified file into the supporting folder", async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      new Response(
+        JSON.stringify({
+          id: "file-1",
+          relativePath: "data/tax-uploads/2026/supporting/file-1-receipt.pdf",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await moveTaxUpload("file-1", { ya: "2026", category: "" });
+
+    const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
+    expect(headers.get("x-category")).toBe("supporting");
   });
 });

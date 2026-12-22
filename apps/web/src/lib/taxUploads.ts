@@ -343,7 +343,7 @@ export async function moveTaxUpload(
     method: "PATCH",
     headers: {
       "x-ya": options.ya,
-      "x-category": options.category,
+      "x-category": diskCategory(options.category),
     },
   });
   if (res.status === 404) {
