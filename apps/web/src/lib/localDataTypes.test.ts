@@ -35,6 +35,21 @@ describe("emptySnapshot / isSnapshotEmpty", () => {
     snap.selfBilled = [{ id: "sbi-1" }];
     expect(isSnapshotEmpty(snap)).toBe(false);
   });
+
+  it("loads an older snapshot without tax keys as empty tax data", () => {
+    const snap = emptySnapshot();
+    expect(snap.taxProfile).toBeNull();
+    expect(snap.taxYears).toEqual([]);
+    expect(snap.taxLedger).toEqual([]);
+    expect(snap.taxVault).toEqual([]);
+    expect(snap.taxBooks).toEqual([]);
+  });
+
+  it("is not empty when a tax profile exists", () => {
+    const snap = emptySnapshot();
+    snap.taxProfile = { full_name: "Amina" };
+    expect(isSnapshotEmpty(snap)).toBe(false);
+  });
 });
 
 describe("isValidSnapshot", () => {

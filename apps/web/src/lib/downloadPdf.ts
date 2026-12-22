@@ -3,8 +3,20 @@ import type { ReactElement } from "react";
 import {
   getPdfDocument,
   getSelfBilledPdfDocument,
+  getTaxComputationPdfDocument,
+  getTaxEvidenceIndexPdfDocument,
+  getTaxFieldMapPdfDocument,
+  getTaxPcbRebateZakatPdfDocument,
+  getTaxReliefSchedulePdfDocument,
+  getTaxStatementsPdfDocument,
   type PdfDocumentData,
   type SelfBilledPdfData,
+  type TaxComputationPdfData,
+  type TaxEvidenceIndexPdfData,
+  type TaxFieldMapPdfData,
+  type TaxPcbRebateZakatPdfData,
+  type TaxReliefSchedulePdfData,
+  type TaxStatementsPdfData,
 } from "@easy-invoice/pdf";
 import type { TemplateId } from "@easy-invoice/shared";
 
@@ -38,6 +50,73 @@ export async function downloadSelfBilledPdf(
   const doc = getSelfBilledPdfDocument(data) as ReactElement<DocumentProps>;
   const blob = await pdf(doc).toBlob();
   triggerBlobDownload(blob, filename);
+}
+
+export async function downloadTaxStatementsPdf(
+  data: TaxStatementsPdfData,
+  filename: string,
+): Promise<void> {
+  const doc = getTaxStatementsPdfDocument(data) as ReactElement<DocumentProps>;
+  const blob = await pdf(doc).toBlob();
+  triggerBlobDownload(blob, filename);
+}
+
+async function downloadPdfDocument(
+  doc: ReactElement<DocumentProps>,
+  filename: string,
+): Promise<void> {
+  const blob = await pdf(doc).toBlob();
+  triggerBlobDownload(blob, filename);
+}
+
+export async function downloadTaxComputationPdf(
+  data: TaxComputationPdfData,
+  filename: string,
+): Promise<void> {
+  await downloadPdfDocument(
+    getTaxComputationPdfDocument(data) as ReactElement<DocumentProps>,
+    filename,
+  );
+}
+
+export async function downloadTaxReliefSchedulePdf(
+  data: TaxReliefSchedulePdfData,
+  filename: string,
+): Promise<void> {
+  await downloadPdfDocument(
+    getTaxReliefSchedulePdfDocument(data) as ReactElement<DocumentProps>,
+    filename,
+  );
+}
+
+export async function downloadTaxFieldMapPdf(
+  data: TaxFieldMapPdfData,
+  filename: string,
+): Promise<void> {
+  await downloadPdfDocument(
+    getTaxFieldMapPdfDocument(data) as ReactElement<DocumentProps>,
+    filename,
+  );
+}
+
+export async function downloadTaxPcbRebateZakatPdf(
+  data: TaxPcbRebateZakatPdfData,
+  filename: string,
+): Promise<void> {
+  await downloadPdfDocument(
+    getTaxPcbRebateZakatPdfDocument(data) as ReactElement<DocumentProps>,
+    filename,
+  );
+}
+
+export async function downloadTaxEvidenceIndexPdf(
+  data: TaxEvidenceIndexPdfData,
+  filename: string,
+): Promise<void> {
+  await downloadPdfDocument(
+    getTaxEvidenceIndexPdfDocument(data) as ReactElement<DocumentProps>,
+    filename,
+  );
 }
 
 export async function downloadPdf(

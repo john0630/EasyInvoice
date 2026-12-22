@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { formatAmount, hasNotesContent } from "@easy-invoice/shared";
 import { NotesContent } from "@/components/NotesContent";
@@ -143,10 +144,15 @@ export function SettingsPage() {
   return (
     <div className="max-w-2xl mx-auto px-4 py-8">
       <h1 className="text-2xl font-bold mb-2">Settings</h1>
-      <p className="text-slate-500 text-sm mb-6">
+      <p className="text-slate-500 text-sm mb-2">
         {localMode
           ? "Manage defaults, businesses, and saved buyers, line items, and notes used when creating documents."
           : "Default seller info appears on every new document."}
+      </p>
+      <p className="mb-6">
+        <Link to="/tax/wizard" className="text-sm text-brand font-medium">
+          Taxpayer profile
+        </Link>
       </p>
 
       {localMode && (

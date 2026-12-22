@@ -1,0 +1,168 @@
+import {
+  canImportDocument,
+  issueDateYear,
+  type ImportLedgerRef,
+} from "./taxImport";
+import type {
+  TaxLedgerKind,
+  TaxLedgerLine,
+  TaxTreatment,
+} from "./taxStorage";
+
+export const LEDGER_YA = 2026;
+
+export const LEDGER_KINDS: TaxLedgerKind[] = [
+  "employment",
+  "business_income",
+  "business_expense",
+  "other_income",
+  "relief",
+  "personal",
+  "donation",
+  "zakat",
+  "pcb",
+  "capital_purchase",
+  "drawing",
+];
+
+export const MANUAL_LEDGER_KINDS: TaxLedgerKind[] = [
+  "business_income",
+  "business_expense",
+  "relief",
+  "personal",
+  "capital_purchase",
+  "drawing",
+];
+
+export const WIZARD_LEDGER_KINDS: TaxLedgerKind[] = [
+  "employment",
+  "other_income",
+  "donation",
+  "zakat",
+  "pcb",
+];
+
+export const WIZARD_LEDGER_KIND_COPY =
+  "Employment, other income, donations, zakat, and PCB belong on the tax wizard.";
+
+export type ImportListDocument = {
+  id: string;
+  kind: string;
+  number: string;
+  issue_date: string;
+  grand_total: number;
+  amount_paid: number | null;
+};
+
+export type IncomeImportItem = {
+  doc: ImportListDocument;
+  canImport: boolean;
+  reason?: string;
+  existingLineId?: string;
+};
+
+export type ManualLedgerInput = {
+  date: string;
+  description: string;
+  amount: string;
+  kind: string;
+  relief_type?: string;
+};
+
+export type ManualLedgerResult =
+  | { ok: true; line: TaxLedgerLine }
+  | { ok: false; error: string };
+
+const INCOME_IMPORT_KINDS = new Set(["invoice", "receipt"]);
+const SELF_BILLED_KINDS = new Set(["self_billed", "self-billed", "selfbilled"]);
+
+export function taxTreatmentForKind(kind: TaxLedgerKind): TaxTreatment {
+  if (kind === "relief") return "relief";
+  if (kind === "personal") return "non_claimable";
+  return "taxable";
+}
+
+export function isLedgerKind(value: string): value is TaxLedgerKind {
+  return (LEDGER_KINDS as readonly string[]).includes(value);
+}
+
+export function isManualLedgerKind(value: string): value is TaxLedgerKind {
+  return (MANUAL_LEDGER_KINDS as readonly string[]).includes(value);
+}
+
+export function isWizardLedgerKind(value: string): boolean {
+  return (WIZARD_LEDGER_KINDS as readonly string[]).includes(value);
+}
+
+export function ledgerLinesForYa(
+  ledger: TaxLedgerLine[],
+  ya: number,
+): TaxLedgerLine[] {
+  return ledger
+    .filter((line) => line.ya === ya)
+    .slice()
+    .sort((a, b) => b.date.localeCompare(a.date) || a.description.localeCompare(b.description));
+}
+
+export function listIncomeImportDocuments(
+  docs: ImportListDocument[],
+  ledger: ImportLedgerRef[],
+  ya = LEDGER_YA,
+): IncomeImportItem[] {
+  return docs
+    .filter(
+      (doc) =>
+        INCOME_IMPORT_KINDS.has(doc.kind) &&
+        !SELF_BILLED_KINDS.has(doc.kind) &&
+        issueDateYear(doc.issue_date) === ya &&
+        canImportDocument(doc, ledger).ok,
+    )
+    .map((doc) => ({ doc, canImport: true }));
+}
+
+function parseAmount(value: string): number | null {
+  if (value.trim() === "") return null;
+  const amount = Number(value);
+  if (!Number.isFinite(amount) || amount < 0) return null;
+  return amount;
+}
+
+export function buildManualLedgerLine(
+  input: ManualLedgerInput,
+  ya = LEDGER_YA,
+): ManualLedgerResult {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
+    return { ok: false, error: "Date is required" };
+  }
+  if (!input.description.trim()) {
+    return { ok: false, error: "Description is required" };
+  }
+  const amount = parseAmount(input.amount);
+  if (amount == null) {
+    return { ok: false, error: "Amount is required" };
+  }
+  if (isWizardLedgerKind(input.kind)) {
+    return { ok: false, error: WIZARD_LEDGER_KIND_COPY };
+  }
+  if (!isManualLedgerKind(input.kind)) {
+    return { ok: false, error: "Kind is required" };
+  }
+  const reliefType = input.relief_type?.trim() ?? "";
+  if (input.kind === "relief" && !reliefType) {
+    return { ok: false, error: "Relief type is required" };
+  }
+  return {
+    ok: true,
+    line: {
+      id: crypto.randomUUID(),
+      ya,
+      date: input.date,
+      description: input.description.trim(),
+      amount,
+      kind: input.kind,
+      tax_treatment: taxTreatmentForKind(input.kind),
+      relief_type: input.kind === "relief" ? reliefType : null,
+      source: "manual",
+    },
+  };
+}

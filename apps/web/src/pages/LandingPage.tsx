@@ -19,6 +19,7 @@ const kinds: { kind: DocumentKind; desc: string; color: string }[] = [
   },
 ];
 
+/** Invoice landing page. Homepage `/` now renders the tax dashboard. */
 export function LandingPage() {
   return (
     <div>

@@ -1,18 +1,96 @@
+import { useEffect, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
+import { useOrganization } from "@/hooks/useOrganization";
 import { isSupabaseConfigured } from "@/lib/supabase";
+import { currentYaForm } from "@/lib/taxDashboard";
+import {
+  hydrateTaxCloudState,
+  loadTaxState,
+  setTaxOrganizationId,
+  TAX_STATE_EVENT,
+} from "@/lib/taxStorage";
+import { refreshTaxUploadUrls } from "@/lib/taxUploads";
 
-const nav = [
-  { to: "/", label: "Home" },
-  { to: "/documents", label: "Documents" },
-  { to: "/self-billed", label: "Self-billed" },
-  { to: "/settings", label: "Settings" },
-  { to: "/team", label: "Team" },
-];
+function statementsVisible(): boolean {
+  return currentYaForm(loadTaxState()) === "B";
+}
+
+function isTaxRoute(pathname: string): boolean {
+  return pathname === "/" || pathname.startsWith("/tax/");
+}
 
 export function Layout() {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
+  const { orgId, loading: orgLoading } = useOrganization(user?.id);
   const location = useLocation();
+  const [showStatements, setShowStatements] = useState(statementsVisible);
+  const [taxReady, setTaxReady] = useState(!isSupabaseConfigured);
+  const [taxLoadError, setTaxLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const refresh = () => setShowStatements(statementsVisible());
+    refresh();
+    window.addEventListener(TAX_STATE_EVENT, refresh);
+    window.addEventListener("storage", refresh);
+    return () => {
+      window.removeEventListener(TAX_STATE_EVENT, refresh);
+      window.removeEventListener("storage", refresh);
+    };
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) {
+      setTaxOrganizationId("local");
+      setTaxLoadError(null);
+      setTaxReady(true);
+      return;
+    }
+    if (authLoading || orgLoading) {
+      setTaxReady(false);
+      return;
+    }
+    if (!orgId || orgId === "local") {
+      setTaxOrganizationId("local");
+      setTaxLoadError(null);
+      setTaxReady(true);
+      return;
+    }
+
+    let cancelled = false;
+    setTaxReady(false);
+    setTaxLoadError(null);
+    void (async () => {
+      try {
+        await hydrateTaxCloudState(orgId);
+        await refreshTaxUploadUrls();
+        if (!cancelled) setTaxLoadError(null);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (!cancelled) setTaxLoadError(message);
+      } finally {
+        if (!cancelled) setTaxReady(true);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authLoading, orgLoading, orgId]);
+
+  const taxRoute = isTaxRoute(location.pathname);
+
+  const nav = [
+    { to: "/", label: "Home" },
+    { to: "/tax/wizard", label: "Tax" },
+    { to: "/tax/vault", label: "Vault" },
+    { to: "/tax/ledger", label: "Ledger" },
+    ...(showStatements ? [{ to: "/tax/statements", label: "Statements" }] : []),
+    { to: "/documents", label: "Documents" },
+    { to: "/self-billed", label: "Self-billed" },
+    { to: "/settings", label: "Settings" },
+    ...(isSupabaseConfigured ? [{ to: "/team", label: "Team" }] : []),
+  ];
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -56,7 +134,18 @@ export function Layout() {
         </div>
       </header>
       <main className="flex-1">
-        <Outlet />
+        {taxRoute && taxLoadError ? (
+          <div className="max-w-3xl mx-auto px-4 py-16 text-center">
+            <h1 className="text-2xl font-bold mb-3">Could not load tax data</h1>
+            <p className="text-slate-600">{taxLoadError}</p>
+          </div>
+        ) : taxRoute && !taxReady ? (
+          <div className="min-h-[40vh] flex items-center justify-center text-slate-600">
+            Loading tax data…
+          </div>
+        ) : (
+          <Outlet />
+        )}
       </main>
       <footer className="border-t border-slate-200 py-4 text-center text-xs text-slate-400">
         EasyInvoice — simple proforma, invoice, receipt & self-billed invoice generator

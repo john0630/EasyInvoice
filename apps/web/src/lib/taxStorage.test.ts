@@ -1,0 +1,268 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BROWSER_KEYS } from "./localDataTypes";
+import { importDocumentAsBusinessIncome } from "./taxImport";
+import {
+  loadTaxState,
+  saveLedgerLine,
+  saveTaxProfile,
+  saveTaxYear,
+  taxStorageBackend,
+  type TaxProfile,
+  type TaxYearFile,
+} from "./taxStorage";
+
+const sampleProfile: TaxProfile = {
+  full_name: "Amina",
+  mykad_or_passport: "900101015555",
+  tin: "IG123",
+  resident: true,
+  marital_status: "single",
+  assessment_type: "separate",
+  spouse_name: "",
+  spouse_tin: "",
+  spouse_has_income: false,
+  spouse_disabled: false,
+  alimony_paid: 0,
+  disabled_self: false,
+  dependents: [],
+  bank_name: "",
+  bank_account: "",
+};
+
+function sampleYear(
+  overrides: Partial<TaxYearFile> & Pick<TaxYearFile, "form" | "status">,
+): TaxYearFile {
+  return {
+    ya: 2026,
+    has_employment: true,
+    has_business: overrides.form === "B",
+    has_other_income: false,
+    ea_gross: null,
+    ea_pcb: null,
+    ea_epf_employee: null,
+    ea_socso: null,
+    other_income: 0,
+    dividend_from_resident_companies: 0,
+    zakat_fitrah: 0,
+    approved_donations: 0,
+    capital_allowance: 0,
+    zero_business_confirmed: false,
+    breastfeeding_eligible: false,
+    childcare_eligible: false,
+    housing_first_home: false,
+    housing_spa_eligible: false,
+    housing_first_three_yas: false,
+    ...overrides,
+  };
+}
+
+function installMemoryStorage() {
+  const store = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      store.set(key, String(value));
+    },
+    removeItem: (key: string) => {
+      store.delete(key);
+    },
+    clear: () => {
+      store.clear();
+    },
+  });
+}
+
+describe("taxStorageBackend", () => {
+  it("uses local storage when Supabase is not configured", () => {
+    expect(taxStorageBackend(false)).toBe("local");
+  });
+
+  it("uses cloud storage when Supabase is configured", () => {
+    expect(taxStorageBackend(true)).toBe("cloud");
+  });
+});
+
+describe("taxStorage", () => {
+  beforeEach(() => {
+    installMemoryStorage();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("loads empty tax state when keys are missing", () => {
+    expect(loadTaxState()).toEqual({
+      profile: null,
+      years: [],
+      ledger: [],
+      vault: [],
+      books: [],
+    });
+  });
+
+  it("saves a tax profile to the profile browser key", () => {
+    saveTaxProfile(sampleProfile);
+    expect(loadTaxState().profile).toEqual(sampleProfile);
+    expect(JSON.parse(localStorage.getItem(BROWSER_KEYS.taxProfile)!)).toEqual(
+      sampleProfile,
+    );
+  });
+
+  it("upserts a tax year by ya", () => {
+    saveTaxYear(sampleYear({ form: "BE", status: "draft" }));
+    saveTaxYear(sampleYear({ form: "B", status: "in_progress" }));
+    expect(loadTaxState().years).toHaveLength(1);
+    expect(loadTaxState().years[0]?.form).toBe("B");
+  });
+
+  it("upserts a ledger line by id", () => {
+    saveLedgerLine({
+      id: "line-1",
+      ya: 2026,
+      date: "2026-01-01",
+      description: "Sale",
+      amount: 100,
+      kind: "business_income",
+      tax_treatment: "taxable",
+      source: "manual",
+    });
+    saveLedgerLine({
+      id: "line-1",
+      ya: 2026,
+      date: "2026-01-01",
+      description: "Sale updated",
+      amount: 120,
+      kind: "business_income",
+      tax_treatment: "taxable",
+      source: "manual",
+    });
+    expect(loadTaxState().ledger).toHaveLength(1);
+    expect(loadTaxState().ledger[0]?.amount).toBe(120);
+  });
+});
+
+describe("importDocumentAsBusinessIncome", () => {
+  beforeEach(() => {
+    installMemoryStorage();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("saves an imported invoice as business income", async () => {
+    await saveTaxYear(sampleYear({ form: "B", status: "in_progress" }));
+    const result = await importDocumentAsBusinessIncome(
+      {
+        id: "inv-1",
+        kind: "invoice",
+        number: "INV-0001",
+        issue_date: "2026-03-15",
+        grand_total: 1500,
+        amount_paid: null,
+      },
+      2026,
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.line).toMatchObject({
+      kind: "business_income",
+      tax_treatment: "taxable",
+      source: "invoice_import",
+      source_document_id: "inv-1",
+      amount: 1500,
+      description: "invoice INV-0001",
+      date: "2026-03-15",
+    });
+    expect(loadTaxState().ledger).toHaveLength(1);
+  });
+
+  it("blocks a duplicate import and returns the existing line id", async () => {
+    await saveTaxYear(sampleYear({ form: "B", status: "in_progress" }));
+    await importDocumentAsBusinessIncome(
+      {
+        id: "inv-1",
+        kind: "invoice",
+        number: "INV-0001",
+        issue_date: "2026-03-15",
+        grand_total: 1500,
+        amount_paid: null,
+      },
+      2026,
+    );
+    const existingId = loadTaxState().ledger[0]?.id;
+    const result = await importDocumentAsBusinessIncome(
+      {
+        id: "inv-1",
+        kind: "invoice",
+        number: "INV-0001",
+        issue_date: "2026-03-15",
+        grand_total: 1500,
+        amount_paid: null,
+      },
+      2026,
+    );
+    expect(result).toEqual({
+      ok: false,
+      reason: "Already imported",
+      existingLineId: existingId,
+    });
+    expect(loadTaxState().ledger).toHaveLength(1);
+  });
+
+  it("blocks import when issue_date year is not the YA", async () => {
+    const result = await importDocumentAsBusinessIncome(
+      {
+        id: "inv-2025",
+        kind: "invoice",
+        number: "INV-2025",
+        issue_date: "2025-12-29",
+        grand_total: 18.7,
+        amount_paid: null,
+      },
+      2026,
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toMatch(/2026/);
+    expect(loadTaxState().ledger).toHaveLength(0);
+  });
+
+  it("imports a receipt using grand_total when amount_paid is 0", async () => {
+    await saveTaxYear(sampleYear({ form: "B", status: "in_progress" }));
+    const result = await importDocumentAsBusinessIncome(
+      {
+        id: "rec-1",
+        kind: "receipt",
+        number: "RCP-0001",
+        issue_date: "2026-04-01",
+        grand_total: 800,
+        amount_paid: 0,
+      },
+      2026,
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.line.amount).toBe(800);
+  });
+
+  it("blocks invoice import on a Form BE file", async () => {
+    await saveTaxYear(sampleYear({ form: "BE", status: "in_progress" }));
+    const result = await importDocumentAsBusinessIncome(
+      {
+        id: "inv-1",
+        kind: "invoice",
+        number: "INV-0001",
+        issue_date: "2026-03-15",
+        grand_total: 1500,
+        amount_paid: null,
+      },
+      2026,
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toMatch(/Form B/);
+    expect(loadTaxState().ledger).toHaveLength(0);
+  });
+});

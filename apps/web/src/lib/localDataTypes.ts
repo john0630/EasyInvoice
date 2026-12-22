@@ -14,6 +14,11 @@ export type LocalDataSnapshot = {
   selfBilled: unknown[];
   suppliers: unknown[];
   settings: unknown | null;
+  taxProfile: unknown | null;
+  taxYears: unknown[];
+  taxLedger: unknown[];
+  taxVault: unknown[];
+  taxBooks: unknown[];
   meta: LocalDataMeta;
 };
 
@@ -27,6 +32,11 @@ export const BROWSER_KEYS = {
   selfBilled: "easy-invoice-local-self-billed",
   suppliers: "easy-invoice-local-suppliers",
   settings: "easy-invoice-org-settings",
+  taxProfile: "easy-invoice-tax-profile",
+  taxYears: "easy-invoice-tax-years",
+  taxLedger: "easy-invoice-tax-ledger",
+  taxVault: "easy-invoice-tax-vault",
+  taxBooks: "easy-invoice-tax-books",
 } as const;
 
 export function emptySnapshot(now = new Date().toISOString()): LocalDataSnapshot {
@@ -40,6 +50,11 @@ export function emptySnapshot(now = new Date().toISOString()): LocalDataSnapshot
     selfBilled: [],
     suppliers: [],
     settings: null,
+    taxProfile: null,
+    taxYears: [],
+    taxLedger: [],
+    taxVault: [],
+    taxBooks: [],
     meta: {
       activeBusinessId: null,
       localStorageImported: false,
@@ -57,7 +72,12 @@ export function isSnapshotEmpty(snapshot: LocalDataSnapshot): boolean {
     snapshot.notes.length === 0 &&
     (snapshot.selfBilled?.length ?? 0) === 0 &&
     (snapshot.suppliers?.length ?? 0) === 0 &&
-    snapshot.settings == null
+    snapshot.settings == null &&
+    snapshot.taxProfile == null &&
+    (snapshot.taxYears?.length ?? 0) === 0 &&
+    (snapshot.taxLedger?.length ?? 0) === 0 &&
+    (snapshot.taxVault?.length ?? 0) === 0 &&
+    (snapshot.taxBooks?.length ?? 0) === 0
   );
 }
 
@@ -72,6 +92,16 @@ export function isValidSnapshot(value: unknown): value is LocalDataSnapshot {
   if (v.selfBilled !== undefined && !Array.isArray(v.selfBilled)) return false;
   if (v.suppliers !== undefined && !Array.isArray(v.suppliers)) return false;
   if (!(v.settings === null || typeof v.settings === "object")) return false;
+  if (
+    v.taxProfile !== undefined &&
+    !(v.taxProfile === null || typeof v.taxProfile === "object")
+  ) {
+    return false;
+  }
+  if (v.taxYears !== undefined && !Array.isArray(v.taxYears)) return false;
+  if (v.taxLedger !== undefined && !Array.isArray(v.taxLedger)) return false;
+  if (v.taxVault !== undefined && !Array.isArray(v.taxVault)) return false;
+  if (v.taxBooks !== undefined && !Array.isArray(v.taxBooks)) return false;
   if (!(v.activeBusinessId === null || typeof v.activeBusinessId === "string")) {
     return false;
   }
@@ -120,6 +150,11 @@ export function snapshotFromBrowserStorage(
   const selfBilled = parseJsonUnknown(getItem(BROWSER_KEYS.selfBilled));
   const suppliers = parseJsonUnknown(getItem(BROWSER_KEYS.suppliers));
   const settings = parseJsonUnknown(getItem(BROWSER_KEYS.settings));
+  const taxProfile = parseJsonUnknown(getItem(BROWSER_KEYS.taxProfile));
+  const taxYears = parseJsonUnknown(getItem(BROWSER_KEYS.taxYears));
+  const taxLedger = parseJsonUnknown(getItem(BROWSER_KEYS.taxLedger));
+  const taxVault = parseJsonUnknown(getItem(BROWSER_KEYS.taxVault));
+  const taxBooks = parseJsonUnknown(getItem(BROWSER_KEYS.taxBooks));
   const activeRaw = getItem(BROWSER_KEYS.activeBusinessId);
   let activeBusinessId: string | null = null;
   if (activeRaw && activeRaw.trim() !== "") {
@@ -146,6 +181,12 @@ export function snapshotFromBrowserStorage(
     suppliers: Array.isArray(suppliers) ? suppliers : [],
     settings:
       settings && typeof settings === "object" ? settings : null,
+    taxProfile:
+      taxProfile && typeof taxProfile === "object" ? taxProfile : null,
+    taxYears: Array.isArray(taxYears) ? taxYears : [],
+    taxLedger: Array.isArray(taxLedger) ? taxLedger : [],
+    taxVault: Array.isArray(taxVault) ? taxVault : [],
+    taxBooks: Array.isArray(taxBooks) ? taxBooks : [],
     meta: {
       activeBusinessId,
       localStorageImported: true,
@@ -179,6 +220,17 @@ export function applySnapshotToBrowserStorage(
   } else {
     setItem(BROWSER_KEYS.settings, JSON.stringify(snapshot.settings));
   }
+
+  setItem(BROWSER_KEYS.taxYears, JSON.stringify(snapshot.taxYears ?? []));
+  setItem(BROWSER_KEYS.taxLedger, JSON.stringify(snapshot.taxLedger ?? []));
+  setItem(BROWSER_KEYS.taxVault, JSON.stringify(snapshot.taxVault ?? []));
+  setItem(BROWSER_KEYS.taxBooks, JSON.stringify(snapshot.taxBooks ?? []));
+
+  if (snapshot.taxProfile == null) {
+    if (removeItem) removeItem(BROWSER_KEYS.taxProfile);
+  } else {
+    setItem(BROWSER_KEYS.taxProfile, JSON.stringify(snapshot.taxProfile));
+  }
 }
 
 export function normalizeSnapshot(
@@ -191,6 +243,14 @@ export function normalizeSnapshot(
     ...snapshot,
     selfBilled: Array.isArray(snapshot.selfBilled) ? snapshot.selfBilled : [],
     suppliers: Array.isArray(snapshot.suppliers) ? snapshot.suppliers : [],
+    taxProfile:
+      snapshot.taxProfile && typeof snapshot.taxProfile === "object"
+        ? snapshot.taxProfile
+        : null,
+    taxYears: Array.isArray(snapshot.taxYears) ? snapshot.taxYears : [],
+    taxLedger: Array.isArray(snapshot.taxLedger) ? snapshot.taxLedger : [],
+    taxVault: Array.isArray(snapshot.taxVault) ? snapshot.taxVault : [],
+    taxBooks: Array.isArray(snapshot.taxBooks) ? snapshot.taxBooks : [],
     activeBusinessId,
     meta: {
       ...snapshot.meta,
