@@ -10,7 +10,7 @@ Inspired by [Invoice Home](https://invoicehome.com/) with a focused scope: three
 
 ### Tax dashboard and filing pack
 
-The homepage `/` is the YA 2026 tax dashboard. It shows income, business expenses, taxable and exempt amounts, personal spending, relief used versus remaining, estimated chargeable income, estimated tax payable or refund, filing status, and gaps to close.
+The homepage `/` is the YA 2026 tax dashboard. It monitors income mix, business expenses and result, taxable and exempt amounts, personal spending, relief used versus remaining, estimated chargeable income, estimated tax payable or refund, filing progress, and gaps to close.
 
 Header navigation: **Home**, **Tax** (`/tax/wizard`), **Vault**, **Ledger**, **Documents**, **Self-billed**, **Settings**. **Statements** appears when the current YA file is Form B. Team remains available in cloud mode.
 
