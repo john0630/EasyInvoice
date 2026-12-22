@@ -215,6 +215,40 @@ export function SettingsPage() {
                   onChange={(e) => setForm({ ...form, seller_tax_id: e.target.value })}
                 />
               </label>
+              <label className="block space-y-1">
+                <span className="text-sm font-medium text-slate-600">TIN</span>
+                <input
+                  className={inputClass}
+                  value={form.seller_tin ?? ""}
+                  onChange={(e) => setForm({ ...form, seller_tin: e.target.value })}
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-sm font-medium text-slate-600">SST number</span>
+                <input
+                  className={inputClass}
+                  value={form.seller_sst_no ?? "NA"}
+                  onChange={(e) => setForm({ ...form, seller_sst_no: e.target.value })}
+                />
+              </label>
+              <div className="grid sm:grid-cols-2 gap-4">
+                <label className="block space-y-1">
+                  <span className="text-sm font-medium text-slate-600">State code</span>
+                  <input
+                    className={inputClass}
+                    value={form.seller_state ?? "14"}
+                    onChange={(e) => setForm({ ...form, seller_state: e.target.value })}
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-sm font-medium text-slate-600">Country code</span>
+                  <input
+                    className={inputClass}
+                    value={form.seller_country ?? "MYS"}
+                    onChange={(e) => setForm({ ...form, seller_country: e.target.value })}
+                  />
+                </label>
+              </div>
             </>
           )}
 
@@ -323,6 +357,31 @@ export function SettingsPage() {
                       value={form.next_receipt_number ?? 1}
                       onChange={(e) =>
                         setForm({ ...form, next_receipt_number: Number(e.target.value) })
+                      }
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-sm font-medium text-slate-600">Self-billed prefix</span>
+                    <input
+                      className={inputClass}
+                      value={form.self_billed_prefix ?? "SBI"}
+                      onChange={(e) =>
+                        setForm({ ...form, self_billed_prefix: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-sm font-medium text-slate-600">Next self-billed #</span>
+                    <input
+                      type="number"
+                      min={1}
+                      className={inputClass}
+                      value={form.next_self_billed_number ?? 1}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          next_self_billed_number: Number(e.target.value),
+                        })
                       }
                     />
                   </label>
@@ -457,6 +516,40 @@ export function SettingsPage() {
                   catalog.saveBusiness({ ...b, tax_id: e.target.value })
                 }
               />
+              <input
+                className={inputClass}
+                value={b.tin}
+                placeholder="TIN"
+                onChange={(e) =>
+                  catalog.saveBusiness({ ...b, tin: e.target.value })
+                }
+              />
+              <input
+                className={inputClass}
+                value={b.sst_no}
+                placeholder="SST number or NA"
+                onChange={(e) =>
+                  catalog.saveBusiness({ ...b, sst_no: e.target.value })
+                }
+              />
+              <div className="grid sm:grid-cols-2 gap-2">
+                <input
+                  className={inputClass}
+                  value={b.state}
+                  placeholder="State code"
+                  onChange={(e) =>
+                    catalog.saveBusiness({ ...b, state: e.target.value })
+                  }
+                />
+                <input
+                  className={inputClass}
+                  value={b.country}
+                  placeholder="Country code"
+                  onChange={(e) =>
+                    catalog.saveBusiness({ ...b, country: e.target.value })
+                  }
+                />
+              </div>
               <div className="pt-3 border-t border-slate-100 space-y-3">
                 <p className="text-xs font-medium text-slate-500 uppercase tracking-wide">
                   Document numbering
@@ -489,6 +582,19 @@ export function SettingsPage() {
                       value={b.receipt_prefix}
                       onChange={(e) =>
                         catalog.saveBusiness({ ...b, receipt_prefix: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-xs text-slate-500">Self-billed prefix</span>
+                    <input
+                      className={inputClass}
+                      value={b.self_billed_prefix}
+                      onChange={(e) =>
+                        catalog.saveBusiness({
+                          ...b,
+                          self_billed_prefix: e.target.value,
+                        })
                       }
                     />
                   </label>
@@ -535,6 +641,21 @@ export function SettingsPage() {
                         catalog.saveBusiness({
                           ...b,
                           next_receipt_number: Number(e.target.value),
+                        })
+                      }
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-xs text-slate-500">Next self-billed #</span>
+                    <input
+                      type="number"
+                      min={1}
+                      className={inputClass}
+                      value={b.next_self_billed_number}
+                      onChange={(e) =>
+                        catalog.saveBusiness({
+                          ...b,
+                          next_self_billed_number: Number(e.target.value),
                         })
                       }
                     />

@@ -11,6 +11,8 @@ export type LocalDataSnapshot = {
   buyers: unknown[];
   lineItems: unknown[];
   notes: unknown[];
+  selfBilled: unknown[];
+  suppliers: unknown[];
   settings: unknown | null;
   meta: LocalDataMeta;
 };
@@ -22,6 +24,8 @@ export const BROWSER_KEYS = {
   buyers: "easy-invoice-local-buyers",
   lineItems: "easy-invoice-local-line-items",
   notes: "easy-invoice-local-notes",
+  selfBilled: "easy-invoice-local-self-billed",
+  suppliers: "easy-invoice-local-suppliers",
   settings: "easy-invoice-org-settings",
 } as const;
 
@@ -33,6 +37,8 @@ export function emptySnapshot(now = new Date().toISOString()): LocalDataSnapshot
     buyers: [],
     lineItems: [],
     notes: [],
+    selfBilled: [],
+    suppliers: [],
     settings: null,
     meta: {
       activeBusinessId: null,
@@ -49,6 +55,8 @@ export function isSnapshotEmpty(snapshot: LocalDataSnapshot): boolean {
     snapshot.buyers.length === 0 &&
     snapshot.lineItems.length === 0 &&
     snapshot.notes.length === 0 &&
+    (snapshot.selfBilled?.length ?? 0) === 0 &&
+    (snapshot.suppliers?.length ?? 0) === 0 &&
     snapshot.settings == null
   );
 }
@@ -61,6 +69,8 @@ export function isValidSnapshot(value: unknown): value is LocalDataSnapshot {
   if (!Array.isArray(v.buyers)) return false;
   if (!Array.isArray(v.lineItems)) return false;
   if (!Array.isArray(v.notes)) return false;
+  if (v.selfBilled !== undefined && !Array.isArray(v.selfBilled)) return false;
+  if (v.suppliers !== undefined && !Array.isArray(v.suppliers)) return false;
   if (!(v.settings === null || typeof v.settings === "object")) return false;
   if (!(v.activeBusinessId === null || typeof v.activeBusinessId === "string")) {
     return false;
@@ -107,6 +117,8 @@ export function snapshotFromBrowserStorage(
   const buyers = parseJsonUnknown(getItem(BROWSER_KEYS.buyers));
   const lineItems = parseJsonUnknown(getItem(BROWSER_KEYS.lineItems));
   const notes = parseJsonUnknown(getItem(BROWSER_KEYS.notes));
+  const selfBilled = parseJsonUnknown(getItem(BROWSER_KEYS.selfBilled));
+  const suppliers = parseJsonUnknown(getItem(BROWSER_KEYS.suppliers));
   const settings = parseJsonUnknown(getItem(BROWSER_KEYS.settings));
   const activeRaw = getItem(BROWSER_KEYS.activeBusinessId);
   let activeBusinessId: string | null = null;
@@ -130,6 +142,8 @@ export function snapshotFromBrowserStorage(
     buyers: Array.isArray(buyers) ? buyers : [],
     lineItems: Array.isArray(lineItems) ? lineItems : [],
     notes: Array.isArray(notes) ? notes : [],
+    selfBilled: Array.isArray(selfBilled) ? selfBilled : [],
+    suppliers: Array.isArray(suppliers) ? suppliers : [],
     settings:
       settings && typeof settings === "object" ? settings : null,
     meta: {
@@ -150,6 +164,8 @@ export function applySnapshotToBrowserStorage(
   setItem(BROWSER_KEYS.buyers, JSON.stringify(snapshot.buyers));
   setItem(BROWSER_KEYS.lineItems, JSON.stringify(snapshot.lineItems));
   setItem(BROWSER_KEYS.notes, JSON.stringify(snapshot.notes));
+  setItem(BROWSER_KEYS.selfBilled, JSON.stringify(snapshot.selfBilled ?? []));
+  setItem(BROWSER_KEYS.suppliers, JSON.stringify(snapshot.suppliers ?? []));
 
   const activeId = snapshot.activeBusinessId ?? snapshot.meta.activeBusinessId;
   if (activeId) {
@@ -173,6 +189,8 @@ export function normalizeSnapshot(
     snapshot.activeBusinessId ?? snapshot.meta.activeBusinessId ?? null;
   return {
     ...snapshot,
+    selfBilled: Array.isArray(snapshot.selfBilled) ? snapshot.selfBilled : [],
+    suppliers: Array.isArray(snapshot.suppliers) ? snapshot.suppliers : [],
     activeBusinessId,
     meta: {
       ...snapshot.meta,

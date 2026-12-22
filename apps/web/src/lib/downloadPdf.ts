@@ -1,6 +1,11 @@
 import { pdf, type DocumentProps } from "@react-pdf/renderer";
 import type { ReactElement } from "react";
-import { getPdfDocument, type PdfDocumentData } from "@easy-invoice/pdf";
+import {
+  getPdfDocument,
+  getSelfBilledPdfDocument,
+  type PdfDocumentData,
+  type SelfBilledPdfData,
+} from "@easy-invoice/pdf";
 import type { TemplateId } from "@easy-invoice/shared";
 
 export function buildPdfFilename(documentNumber: string, issueDate: string): string {
@@ -24,6 +29,15 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
   a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+export async function downloadSelfBilledPdf(
+  data: SelfBilledPdfData,
+  filename: string,
+): Promise<void> {
+  const doc = getSelfBilledPdfDocument(data) as ReactElement<DocumentProps>;
+  const blob = await pdf(doc).toBlob();
+  triggerBlobDownload(blob, filename);
 }
 
 export async function downloadPdf(

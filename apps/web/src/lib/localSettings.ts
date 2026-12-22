@@ -12,18 +12,22 @@ export type DocumentNumbering = {
   invoice_prefix: string;
   proforma_prefix: string;
   receipt_prefix: string;
+  self_billed_prefix: string;
   next_invoice_number: number;
   next_proforma_number: number;
   next_receipt_number: number;
+  next_self_billed_number: number;
 };
 
 export const defaultDocumentNumbering: DocumentNumbering = {
   invoice_prefix: "INV",
   proforma_prefix: "PRO",
   receipt_prefix: "RCP",
+  self_billed_prefix: "SBI",
   next_invoice_number: 1,
   next_proforma_number: 1,
   next_receipt_number: 1,
+  next_self_billed_number: 1,
 };
 
 export const defaultLocalSettings: OrganizationSettings = {
@@ -36,6 +40,13 @@ export const defaultLocalSettings: OrganizationSettings = {
   seller_email: "",
   seller_phone: "",
   seller_tax_id: "",
+  seller_tin: "",
+  seller_registration_no: "",
+  seller_sst_no: "NA",
+  seller_city: "",
+  seller_postcode: "",
+  seller_state: "14",
+  seller_country: "MYS",
   logo_path: null,
 };
 
@@ -111,6 +122,30 @@ export function previewDocumentNumber(
   if (!settings) return "";
   const { prefix, next } = prefixAndCounter(settings, kind);
   return formatDocumentNumber(prefix, next);
+}
+
+export function assignSelfBilledNumber<T extends DocumentNumbering>(
+  settings: T,
+): { number: string; settings: T } {
+  const prefix = settings.self_billed_prefix.trim() || "SBI";
+  const next = settings.next_self_billed_number || 1;
+  return {
+    number: formatDocumentNumber(prefix, next),
+    settings: {
+      ...settings,
+      next_self_billed_number: next + 1,
+    },
+  };
+}
+
+export function previewSelfBilledNumber(
+  settings: DocumentNumbering | null | undefined,
+): string {
+  if (!settings) return "";
+  return formatDocumentNumber(
+    settings.self_billed_prefix.trim() || "SBI",
+    settings.next_self_billed_number || 1,
+  );
 }
 
 export function assignLocalDocumentNumber(

@@ -5,6 +5,7 @@ import { isSupabaseConfigured } from "@/lib/supabase";
 const nav = [
   { to: "/", label: "Home" },
   { to: "/documents", label: "Documents" },
+  { to: "/self-billed", label: "Self-billed" },
   { to: "/settings", label: "Settings" },
   { to: "/team", label: "Team" },
 ];
@@ -58,7 +59,7 @@ export function Layout() {
         <Outlet />
       </main>
       <footer className="border-t border-slate-200 py-4 text-center text-xs text-slate-400">
-        EasyInvoice — simple proforma, invoice & receipt generator
+        EasyInvoice — simple proforma, invoice, receipt & self-billed invoice generator
       </footer>
     </div>
   );

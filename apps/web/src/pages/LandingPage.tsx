@@ -28,7 +28,7 @@ export function LandingPage() {
             Simple invoices, done right
           </h1>
           <p className="text-slate-300 text-lg mb-8 max-w-2xl mx-auto">
-            Create professional proforma invoices, invoices, and receipts in minutes.
+            Create professional proforma invoices, invoices, receipts, and self-billed invoices in minutes.
             Live preview, PDF export, and cloud storage for your business.
           </p>
           <div className="flex flex-wrap justify-center gap-3">
@@ -41,6 +41,12 @@ export function LandingPage() {
                 Create {KIND_LABELS[k.kind]}
               </Link>
             ))}
+            <Link
+              to="/self-billed/new"
+              className="bg-white text-slate-900 px-5 py-2.5 rounded-lg font-semibold text-sm hover:bg-slate-100 transition-colors"
+            >
+              Create Self-Billed Invoice
+            </Link>
           </div>
         </div>
       </section>

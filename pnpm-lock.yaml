@@ -20,6 +20,9 @@ importers:
       '@easy-invoice/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@easy-invoice/tax':
+        specifier: workspace:*
+        version: link:../../packages/tax
       '@react-pdf/renderer':
         specifier: ^4.2.2
         version: 4.5.1(react@19.2.7)
@@ -130,6 +133,15 @@ importers:
       zod:
         specifier: ^3.24.2
         version: 3.25.76
+    devDependencies:
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+      vitest:
+        specifier: ^3.0.5
+        version: 3.2.6(jiti@2.7.0)(jsdom@29.1.1(@noble/hashes@1.8.0))(lightningcss@1.32.0)
+
+  packages/tax:
     devDependencies:
       typescript:
         specifier: ^5.7.3

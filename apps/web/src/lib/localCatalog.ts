@@ -23,6 +23,13 @@ export type SavedBusiness = {
   email: string;
   phone: string;
   tax_id: string;
+  tin: string;
+  registration_no: string;
+  sst_no: string;
+  city: string;
+  postcode: string;
+  state: string;
+  country: string;
 } & DocumentNumbering;
 
 export function suggestBusinessInvoicePrefix(name: string): string {
@@ -45,9 +52,11 @@ function defaultBusinessNumbering(name = ""): DocumentNumbering {
     invoice_prefix: invoicePrefix,
     proforma_prefix: `${invoicePrefix}P`,
     receipt_prefix: `${invoicePrefix}R`,
+    self_billed_prefix: "SBI",
     next_invoice_number: 1,
     next_proforma_number: 1,
     next_receipt_number: 1,
+    next_self_billed_number: 1,
   };
 }
 
@@ -65,6 +74,13 @@ export function normalizeBusiness(
     email: business.email ?? "",
     phone: business.phone ?? "",
     tax_id: business.tax_id ?? "",
+    tin: business.tin || business.tax_id || "",
+    registration_no: business.registration_no ?? "",
+    sst_no: business.sst_no || "NA",
+    city: business.city ?? "",
+    postcode: business.postcode ?? "",
+    state: business.state || "14",
+    country: business.country || "MYS",
     invoice_prefix: invoicePrefix,
     proforma_prefix:
       business.proforma_prefix?.trim() ||
@@ -72,9 +88,13 @@ export function normalizeBusiness(
     receipt_prefix:
       business.receipt_prefix?.trim() ||
       numberingDefaults.receipt_prefix,
+    self_billed_prefix:
+      business.self_billed_prefix?.trim() ||
+      numberingDefaults.self_billed_prefix,
     next_invoice_number: business.next_invoice_number ?? 1,
     next_proforma_number: business.next_proforma_number ?? 1,
     next_receipt_number: business.next_receipt_number ?? 1,
+    next_self_billed_number: business.next_self_billed_number ?? 1,
   };
 }
 

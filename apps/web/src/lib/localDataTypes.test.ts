@@ -29,11 +29,24 @@ describe("emptySnapshot / isSnapshotEmpty", () => {
     snap.settings = { currency: "MYR" };
     expect(isSnapshotEmpty(snap)).toBe(false);
   });
+
+  it("is not empty when self-billed invoices exist", () => {
+    const snap = emptySnapshot();
+    snap.selfBilled = [{ id: "sbi-1" }];
+    expect(isSnapshotEmpty(snap)).toBe(false);
+  });
 });
 
 describe("isValidSnapshot", () => {
   it("accepts a well-formed snapshot", () => {
     expect(isValidSnapshot(emptySnapshot())).toBe(true);
+  });
+
+  it("accepts an older snapshot without self-billed keys", () => {
+    const snap = emptySnapshot() as unknown as Record<string, unknown>;
+    delete snap.selfBilled;
+    delete snap.suppliers;
+    expect(isValidSnapshot(snap)).toBe(true);
   });
 
   it("rejects missing arrays", () => {
@@ -69,6 +82,8 @@ describe("browser mapping", () => {
     original.buyers = [{ id: "buyer-1" }];
     original.lineItems = [{ id: "li-1" }];
     original.notes = [{ id: "n-1" }];
+    original.selfBilled = [{ id: "sbi-1" }];
+    original.suppliers = [{ id: "sup-1" }];
     original.settings = { currency: "MYR" };
 
     applySnapshotToBrowserStorage(
@@ -92,6 +107,8 @@ describe("browser mapping", () => {
     expect(restored.buyers).toEqual(original.buyers);
     expect(restored.lineItems).toEqual(original.lineItems);
     expect(restored.notes).toEqual(original.notes);
+    expect(restored.selfBilled).toEqual(original.selfBilled);
+    expect(restored.suppliers).toEqual(original.suppliers);
     expect(restored.settings).toEqual(original.settings);
     expect(restored.meta.localStorageImported).toBe(true);
   });

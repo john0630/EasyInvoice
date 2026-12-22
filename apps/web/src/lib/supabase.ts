@@ -66,7 +66,49 @@ export type OrganizationSettings = {
   seller_email: string;
   seller_phone: string;
   seller_tax_id: string;
+  seller_tin: string;
+  seller_registration_no: string;
+  seller_sst_no: string;
+  seller_city: string;
+  seller_postcode: string;
+  seller_state: string;
+  seller_country: string;
+  self_billed_prefix: string;
+  next_self_billed_number: number;
   logo_path: string | null;
+};
+
+export type DbSelfBilledInvoice = {
+  id: string;
+  organization_id: string;
+  business_id: string | null;
+  number: string;
+  issue_date: string;
+  currency: string;
+  exchange_rate: number;
+  scenario: string;
+  supplier_reference: string;
+  payment_mode: string;
+  payment_terms: string;
+  status: "draft" | "ready";
+  buyer: unknown;
+  supplier: unknown;
+  line_items: unknown;
+  total_excluding_tax: number;
+  total_tax_amount: number;
+  total_including_tax: number;
+  total_payable_amount: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type DbSupplier = {
+  id: string;
+  organization_id: string;
+  payload: unknown;
+  created_at: string;
+  updated_at: string;
 };
 
 export type OrganizationMember = {

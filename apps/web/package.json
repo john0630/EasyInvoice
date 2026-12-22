@@ -13,6 +13,7 @@
   "dependencies": {
     "@easy-invoice/pdf": "workspace:*",
     "@easy-invoice/shared": "workspace:*",
+    "@easy-invoice/tax": "workspace:*",
     "@react-pdf/renderer": "^4.2.2",
     "@supabase/supabase-js": "^2.49.1",
     "@tiptap/pm": "^3.27.1",

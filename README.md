@@ -15,6 +15,7 @@ Inspired by [Invoice Home](https://invoicehome.com/) with a focused scope: three
 | **Proforma invoice** | Cost estimate before work begins |
 | **Invoice** | Payment request with due date and terms |
 | **Receipt** | Proof of payment received |
+| **Self-billed invoice** | Buyer-issued LHDN type 11 invoice, prepared for MyInvois submission |
 
 ### Editor & export
 

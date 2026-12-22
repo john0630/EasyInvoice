@@ -18,6 +18,8 @@ const FILES = {
   buyers: "buyers.json",
   lineItems: "line-items.json",
   notes: "notes.json",
+  selfBilled: "self-billed.json",
+  suppliers: "suppliers.json",
   settings: "settings.json",
   meta: "meta.json",
 } as const;
@@ -62,6 +64,10 @@ function loadSnapshot():
   if (!lineItems.ok) return lineItems;
   const notes = readJsonFile(FILES.notes);
   if (!notes.ok) return notes;
+  const selfBilled = readJsonFile(FILES.selfBilled);
+  if (!selfBilled.ok) return selfBilled;
+  const suppliers = readJsonFile(FILES.suppliers);
+  if (!suppliers.ok) return suppliers;
   const settings = readJsonFile(FILES.settings);
   if (!settings.ok) return settings;
   const meta = readJsonFile(FILES.meta);
@@ -79,6 +85,8 @@ function loadSnapshot():
     buyers: Array.isArray(buyers.value) ? buyers.value : [],
     lineItems: Array.isArray(lineItems.value) ? lineItems.value : [],
     notes: Array.isArray(notes.value) ? notes.value : [],
+    selfBilled: Array.isArray(selfBilled.value) ? selfBilled.value : [],
+    suppliers: Array.isArray(suppliers.value) ? suppliers.value : [],
     settings:
       settings.value && typeof settings.value === "object"
         ? settings.value
@@ -110,6 +118,8 @@ function saveSnapshot(snapshot: LocalDataSnapshot) {
   atomicWriteJson(FILES.buyers, normalized.buyers);
   atomicWriteJson(FILES.lineItems, normalized.lineItems);
   atomicWriteJson(FILES.notes, normalized.notes);
+  atomicWriteJson(FILES.selfBilled, normalized.selfBilled);
+  atomicWriteJson(FILES.suppliers, normalized.suppliers);
   atomicWriteJson(FILES.settings, normalized.settings);
   atomicWriteJson(FILES.meta, normalized.meta);
   return normalized;
