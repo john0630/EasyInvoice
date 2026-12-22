@@ -20,7 +20,7 @@ Header navigation: **Home**, **Tax** (`/tax/wizard`), **Vault**, **Ledger**, **D
 | Sole proprietor | Form B |
 | Salaried resident with sole-proprietor side income | Form B |
 
-- **Tax wizard** (`/tax/wizard`) — guided YA setup: residency, income sources, EA/EC figures, business books, other income, reliefs, and a gap review
+- **Tax wizard** (`/tax/wizard`) — first-time filing guide with clickable steps 1–7: about you, income, salary, business, other income, reliefs, and review
 - **Vault** (`/tax/vault`) — upload and classify receipts, invoices, bills, EA forms, and bank statements
 - **Ledger** (`/tax/ledger`) — income, expense, relief, and other lines; optional import of saved invoices and receipts
 - **Statements** (`/tax/statements`) — Form B profit and loss, balance sheet, and capital account
