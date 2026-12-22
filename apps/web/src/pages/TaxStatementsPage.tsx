@@ -1,37 +1,61 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
+import {
+  SelfBilledScheduleTable,
+  StatementFootnote,
+  StatementHeader,
+  StatementSheet,
+  StatementTable,
+  TrialBalanceTable,
+} from "@/components/tax/ProfessionalStatements";
+import { useAuth } from "@/hooks/useAuth";
+import { useOrganization } from "@/hooks/useOrganization";
+import { useSelfBilled } from "@/hooks/useSelfBilled";
 import { downloadTaxStatementsPdf } from "@/lib/downloadPdf";
 import { formatRm } from "@/lib/taxDashboard";
-import { buildStatementsPage } from "@/lib/taxStatements";
+import {
+  buildStatementsPage,
+  statementsPdfDataFromModel,
+  toStatementSelfBilledSource,
+  type StatementSelfBilledSource,
+} from "@/lib/taxStatements";
 import { loadTaxState } from "@/lib/taxStorage";
 
-function StatementRow({
-  label,
-  value,
-  bold,
-}: {
-  label: string;
-  value: string;
-  bold?: boolean;
-}) {
-  return (
-    <div className="flex items-baseline justify-between gap-4 py-2 border-b border-slate-100">
-      <p className={`text-sm ${bold ? "font-semibold text-slate-900" : "text-slate-700"}`}>
-        {label}
-      </p>
-      <p className={`text-sm ${bold ? "font-semibold text-slate-900" : "text-slate-800"}`}>
-        {value}
-      </p>
-    </div>
-  );
-}
+const SECTIONS = [
+  { id: "profit-and-loss", label: "Profit and loss" },
+  { id: "balance-sheet", label: "Balance sheet" },
+  { id: "capital-account", label: "Capital account" },
+  { id: "trial-balance", label: "Trial balance" },
+  { id: "tax-computation", label: "Tax computation" },
+  { id: "self-billed", label: "Self-billed expenses" },
+  { id: "fixed-assets", label: "Fixed assets" },
+  { id: "capital-allowance", label: "Capital allowance" },
+] as const;
 
 export function TaxStatementsPage() {
-  const model = useMemo(() => buildStatementsPage(loadTaxState()), []);
+  const { user } = useAuth();
+  const { orgId, settings } = useOrganization(user?.id);
+  const { listInvoices } = useSelfBilled(orgId, settings);
+  const [selfBilledInvoices, setSelfBilledInvoices] = useState<
+    StatementSelfBilledSource[]
+  >([]);
+  const model = useMemo(
+    () =>
+      buildStatementsPage(loadTaxState(), {
+        selfBilledInvoices,
+      }),
+    [selfBilledInvoices],
+  );
   const [downloading, setDownloading] = useState(false);
 
-  if (!model.applies || !model.statements) {
+  useEffect(() => {
+    void listInvoices()
+      .then((rows) => setSelfBilledInvoices(rows.map(toStatementSelfBilledSource)))
+      .catch(() => setSelfBilledInvoices([]));
+  }, [listInvoices]);
+
+  if (!model.applies || !model.statements || !model.pack) {
     return (
       <div className="max-w-3xl mx-auto px-4 py-16 text-center">
         <h1 className="text-2xl font-bold mb-3">Statements</h1>
@@ -43,24 +67,15 @@ export function TaxStatementsPage() {
     );
   }
 
+  const pack = model.pack;
   const statements = model.statements;
-  const { profit_and_loss, balance_sheet, capital_account } = statements;
 
   const handleDownload = async () => {
+    const data = statementsPdfDataFromModel(model);
+    if (!data) return;
     setDownloading(true);
     try {
-      await downloadTaxStatementsPdf(
-        {
-          ya: model.ya,
-          taxpayerName: model.taxpayerName,
-          currency: "MYR",
-          profit_and_loss,
-          balance_sheet,
-          capital_account,
-          expenseCategories: model.expenseCategories,
-        },
-        `form-b-statements-${model.ya}.pdf`,
-      );
+      await downloadTaxStatementsPdf(data, `form-b-statements-${model.ya}.pdf`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Download failed");
     } finally {
@@ -69,105 +84,206 @@ export function TaxStatementsPage() {
   };
 
   return (
-    <div className="max-w-3xl mx-auto px-4 py-8 space-y-8">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+    <div className="max-w-5xl mx-auto px-4 py-8 space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4 no-print">
         <div>
           <h1 className="text-2xl font-bold">Form B statements</h1>
           <p className="text-slate-500 text-sm mt-1">
             YA {model.ya} · Currency MYR
             {model.taxpayerName ? ` · ${model.taxpayerName}` : ""}
           </p>
+          <p className="text-sm text-slate-600 mt-2">
+            Unaudited management accounts prepared from the cash books for this
+            year of assessment.
+          </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void handleDownload()}
-          disabled={downloading}
-          className="bg-brand text-white px-4 py-2 rounded-lg font-semibold text-sm hover:bg-brand-dark disabled:opacity-60"
-        >
-          {downloading ? "Downloading…" : "Download statements PDF"}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="border border-slate-200 bg-white px-4 py-2 rounded-lg font-semibold text-sm hover:bg-slate-50"
+          >
+            Print
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleDownload()}
+            disabled={downloading}
+            className="bg-brand text-white px-4 py-2 rounded-lg font-semibold text-sm hover:bg-brand-dark disabled:opacity-60"
+          >
+            {downloading ? "Downloading…" : "Download statements PDF"}
+          </button>
+        </div>
       </div>
 
-      <section className="bg-white rounded-xl border border-slate-200 p-4">
-        <h2 className="text-sm font-semibold text-slate-700 mb-2">
-          Profit and loss
-        </h2>
-        <StatementRow
-          label="Business income"
-          value={formatRm(profit_and_loss.business_income)}
-        />
-        {model.expenseCategories.map((row) => (
-          <StatementRow
-            key={row.category}
-            label={row.category}
-            value={formatRm(row.amount)}
-          />
+      <nav className="flex flex-wrap gap-2 no-print">
+        {SECTIONS.map((section) => (
+          <a
+            key={section.id}
+            href={`#${section.id}`}
+            className="text-xs border border-slate-200 bg-white px-2.5 py-1 rounded-full text-slate-700 hover:bg-slate-50"
+          >
+            {section.label}
+          </a>
         ))}
-        <StatementRow
-          label="Allowable expenses"
-          value={formatRm(profit_and_loss.business_expenses)}
-        />
-        <StatementRow
-          label="Capital allowance"
-          value={formatRm(profit_and_loss.capital_allowance)}
-        />
-        <StatementRow
-          label="Net profit"
-          value={formatRm(profit_and_loss.net_profit)}
-          bold
-        />
-      </section>
+      </nav>
 
-      <section className="bg-white rounded-xl border border-slate-200 p-4">
-        <h2 className="text-sm font-semibold text-slate-700 mb-2">
-          Balance sheet
-        </h2>
-        <StatementRow label="Cash" value={formatRm(balance_sheet.cash)} />
-        <StatementRow
-          label="Receivables"
-          value={formatRm(balance_sheet.receivables)}
-        />
-        <StatementRow label="Assets" value={formatRm(balance_sheet.assets)} />
-        <StatementRow
-          label="Payables"
-          value={formatRm(balance_sheet.payables)}
-        />
-        <StatementRow
-          label="Capital"
-          value={formatRm(balance_sheet.capital)}
-          bold
-        />
-        {balance_sheet.balanced ? (
-          <p className="mt-3 text-sm text-emerald-700">Balance sheet balances.</p>
-        ) : (
-          <p className="mt-3 text-sm text-amber-700">
-            Balance sheet difference: {formatRm(balance_sheet.difference)}
+      {statements.balance_sheet.balanced ? (
+        <p className="text-sm text-emerald-700 no-print">
+          The balance sheet and trial balance agree to the books.
+        </p>
+      ) : (
+        <p className="text-sm text-amber-700 no-print">
+          Balance sheet difference: {formatRm(statements.balance_sheet.difference)}
+        </p>
+      )}
+
+      {pack.complianceNotes
+        .filter((note) => note.includes("motor vehicle"))
+        .map((note) => (
+          <p key={note} className="text-sm text-amber-800 no-print">
+            {note}
           </p>
-        )}
-      </section>
+        ))}
 
-      <section className="bg-white rounded-xl border border-slate-200 p-4">
-        <h2 className="text-sm font-semibold text-slate-700 mb-2">
-          Capital account
-        </h2>
-        <StatementRow
-          label="Opening capital"
-          value={formatRm(capital_account.opening_capital)}
-        />
-        <StatementRow
-          label="Profit"
-          value={formatRm(capital_account.net_profit)}
-        />
-        <StatementRow
-          label="Drawings"
-          value={formatRm(capital_account.drawings)}
-        />
-        <StatementRow
-          label="Closing capital"
-          value={formatRm(capital_account.closing_capital)}
-          bold
-        />
-      </section>
+      <div className="space-y-8 print:space-y-0">
+        <section id="profit-and-loss" className="print:break-after-page">
+          <StatementSheet>
+            <StatementHeader
+              pack={pack}
+              title="Trading and profit & loss account"
+              subtitle={`For the year ending ${pack.periodEnd}`}
+            />
+            <StatementTable
+              lines={pack.profitAndLoss}
+              currentLabel={`YEAR TO DATE\nRM`}
+            />
+            <StatementFootnote>
+              Employment income is excluded from the business profit and loss.
+              Expense lines show the nature of the cost. Capital allowance is
+              deducted in arriving at net profit so the accounts agree to the
+              tax computation.
+            </StatementFootnote>
+          </StatementSheet>
+        </section>
+
+        <section id="balance-sheet" className="print:break-after-page">
+          <StatementSheet>
+            <StatementHeader
+              pack={pack}
+              title="Balance sheet"
+              subtitle={`As at ${pack.periodEnd}`}
+            />
+            <StatementTable
+              lines={pack.balanceSheet}
+              currentLabel={`${pack.periodEnd}\nRM`}
+              comparativeLabel={`${pack.comparativePeriodEnd}\nRM`}
+            />
+            <StatementFootnote>
+              Comparative figures are the opening book balances brought forward.
+            </StatementFootnote>
+          </StatementSheet>
+        </section>
+
+        <section id="capital-account" className="print:break-after-page">
+          <StatementSheet>
+            <StatementHeader
+              pack={pack}
+              title="Capital account"
+              subtitle={`For the year ending ${pack.periodEnd}`}
+            />
+            <StatementTable
+              lines={pack.capitalAccount}
+              currentLabel={`YEAR TO DATE\nRM`}
+            />
+          </StatementSheet>
+        </section>
+
+        <section id="trial-balance" className="print:break-after-page">
+          <StatementSheet>
+            <StatementHeader
+              pack={pack}
+              title={`Trial balance — as at ${pack.periodEnd}`}
+            />
+            <TrialBalanceTable trialBalance={pack.trialBalance} />
+            <StatementFootnote>
+              This trial balance is derived from the cash books. Month-to-date
+              columns show December ledger movements.
+              {pack.trialBalance.balanced
+                ? " Year-to-date debit and credit totals agree."
+                : " Year-to-date debit and credit totals do not agree."}
+            </StatementFootnote>
+          </StatementSheet>
+        </section>
+
+        <section id="tax-computation" className="print:break-after-page">
+          <StatementSheet>
+            <StatementHeader
+              pack={pack}
+              title={`Tax computation for YA ${pack.ya}`}
+              subtitle={`Basis period ${pack.basisPeriod}`}
+            />
+            <StatementTable
+              lines={pack.taxComputation}
+              currentLabel="RM"
+            />
+            <StatementFootnote>
+              Working papers for Form B. This is not a licensed tax-agent
+              opinion.
+            </StatementFootnote>
+          </StatementSheet>
+        </section>
+
+        {pack.selfBilledExpenses.length > 0 ? (
+          <section id="self-billed" className="print:break-after-page">
+            <StatementSheet>
+              <StatementHeader
+                pack={pack}
+                title="Self-billed expense schedule"
+                subtitle={`For the year ending ${pack.periodEnd}`}
+              />
+              <SelfBilledScheduleTable rows={pack.selfBilledExpenses} />
+              <StatementFootnote>
+                This schedule keeps the self-billed invoice reference with the
+                supplier and description. The profit and loss account shows the
+                description only.
+              </StatementFootnote>
+            </StatementSheet>
+          </section>
+        ) : null}
+
+        <section id="fixed-assets" className="print:break-after-page">
+          <StatementSheet>
+            <StatementHeader
+              pack={pack}
+              title={`Fixed asset listing for year ${pack.ya}`}
+            />
+            <StatementTable
+              lines={pack.fixedAssets}
+              currentLabel={`NET BOOK VALUE\nRM`}
+            />
+          </StatementSheet>
+        </section>
+
+        <section id="capital-allowance">
+          <StatementSheet>
+            <StatementHeader
+              pack={pack}
+              title="Schedule CA"
+              subtitle={`Capital allowance summary for YA ${pack.ya}`}
+            />
+            <p className="text-xs mb-4">BASIS PERIOD {pack.basisPeriod}</p>
+            <StatementTable
+              lines={pack.capitalAllowance}
+              currentLabel="RM"
+            />
+            <StatementFootnote>
+              Working papers for Form B. These statements are not a statutory
+              audit opinion.
+            </StatementFootnote>
+          </StatementSheet>
+        </section>
+      </div>
     </div>
   );
 }

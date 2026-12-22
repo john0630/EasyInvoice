@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import {
@@ -9,6 +9,9 @@ import {
   downloadTaxReliefSchedulePdf,
   downloadTaxStatementsPdf,
 } from "@/lib/downloadPdf";
+import { useAuth } from "@/hooks/useAuth";
+import { useOrganization } from "@/hooks/useOrganization";
+import { useSelfBilled } from "@/hooks/useSelfBilled";
 import { formatRm } from "@/lib/taxDashboard";
 import {
   PACK_PAGE_COPY,
@@ -16,7 +19,27 @@ import {
   RETENTION_NOTE,
   buildTaxPack,
 } from "@/lib/taxPack";
-import { loadTaxState } from "@/lib/taxStorage";
+import {
+  buildStatementsPage,
+  statementsPdfDataFromModel,
+  toStatementSelfBilledSource,
+  type StatementSelfBilledSource,
+} from "@/lib/taxStatements";
+import { loadTaxState, type TaxState } from "@/lib/taxStorage";
+
+async function downloadStatementsFromPack(
+  state: TaxState,
+  ya: number,
+  selfBilledInvoices: StatementSelfBilledSource[],
+) {
+  const data = statementsPdfDataFromModel(
+    buildStatementsPage(state, { selfBilledInvoices }),
+  );
+  if (!data) {
+    throw new Error("Statements are not available");
+  }
+  await downloadTaxStatementsPdf(data, `form-b-statements-${ya}.pdf`);
+}
 
 function Row({
   label,
@@ -40,10 +63,22 @@ function Row({
 }
 
 export function TaxPackPage() {
+  const { user } = useAuth();
+  const { orgId, settings } = useOrganization(user?.id);
+  const { listInvoices } = useSelfBilled(orgId, settings);
   const state = useMemo(() => loadTaxState(), []);
   const model = useMemo(() => buildTaxPack(state), [state]);
   const [generated, setGenerated] = useState(false);
   const [downloading, setDownloading] = useState<string | null>(null);
+  const [selfBilledInvoices, setSelfBilledInvoices] = useState<
+    StatementSelfBilledSource[]
+  >([]);
+
+  useEffect(() => {
+    void listInvoices()
+      .then((rows) => setSelfBilledInvoices(rows.map(toStatementSelfBilledSource)))
+      .catch(() => setSelfBilledInvoices([]));
+  }, [listInvoices]);
 
   const runDownload = async (key: string, action: () => Promise<void>) => {
     setDownloading(key);
@@ -294,17 +329,10 @@ export function TaxPackPage() {
                 disabled={downloading != null}
                 onClick={() =>
                   void runDownload("statements", () =>
-                    downloadTaxStatementsPdf(
-                      {
-                        ya: model.ya,
-                        taxpayerName: model.taxpayerName,
-                        currency: "MYR",
-                        profit_and_loss: model.statements!.profit_and_loss,
-                        balance_sheet: model.statements!.balance_sheet,
-                        capital_account: model.statements!.capital_account,
-                        expenseCategories: model.expenseCategories,
-                      },
-                      `form-b-statements-${model.ya}.pdf`,
+                    downloadStatementsFromPack(
+                      state,
+                      model.ya,
+                      selfBilledInvoices,
                     ),
                   )
                 }

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { emptyTaxProfile, emptyTaxYear } from "./taxProfileDefaults";
-import { buildStatementsPage } from "./taxStatements";
+import {
+  buildStatementsPage,
+  formatStatementAmount,
+} from "./taxStatements";
 import type { TaxBooks, TaxLedgerLine, TaxState } from "./taxStorage";
 
 function emptyState(overrides: Partial<TaxState> = {}): TaxState {
@@ -200,5 +203,150 @@ describe("buildStatementsPage", () => {
     expect(model.statements?.profit_and_loss.net_profit).toBe(14000);
     expect(model.statements?.balance_sheet.balanced).toBe(false);
     expect(model.statements?.balance_sheet.difference).toBe(500);
+  });
+
+  it("formats accountant amounts with parentheses for losses", () => {
+    expect(formatStatementAmount(16800)).toBe("16,800.00");
+    expect(formatStatementAmount(-37700)).toBe("(37,700.00)");
+    expect(formatStatementAmount(0, true)).toBe("");
+  });
+
+  it("builds an accountant statement pack with a balanced trial balance", () => {
+    const profile = emptyTaxProfile();
+    profile.full_name = "Amina";
+    profile.tin = "IG123";
+    const year = emptyTaxYear();
+    year.has_business = true;
+    year.form = "B";
+    year.capital_allowance = 0;
+
+    const model = buildStatementsPage(
+      emptyState({
+        profile,
+        years: [year],
+        books: [task4Books],
+        ledger: [
+          line("business_income", 20000, "Sales", "bi-1"),
+          line("business_expense", 5000, "Supplies", "be-1"),
+          line("drawing", 2000, "Owner drawings", "dr-1"),
+        ],
+      }),
+    );
+
+    expect(model.pack?.entityName).toBe("Amina");
+    expect(model.pack?.tin).toBe("IG123");
+    expect(model.incomeCategories).toEqual([{ category: "Sales", amount: 20000 }]);
+    expect(
+      model.pack?.profitAndLoss.some(
+        (row) => row.label === "SALES" && row.current === 20000,
+      ),
+    ).toBe(true);
+    expect(model.pack?.trialBalance.balanced).toBe(true);
+    expect(model.pack?.trialBalance.ytdDebit).toBe(
+      model.pack?.trialBalance.ytdCredit,
+    );
+    expect(
+      model.pack?.profitAndLoss.some((row) => row.label === "NET PROFIT/(LOSS)"),
+    ).toBe(true);
+    expect(
+      model.pack?.balanceSheet.some((row) => row.label === "CASH AT BANK"),
+    ).toBe(true);
+  });
+
+  it("presents a negative cash balance as a bank overdraft", () => {
+    const profile = emptyTaxProfile();
+    profile.full_name = "Amina";
+    const year = emptyTaxYear();
+    year.has_business = true;
+    year.form = "B";
+
+    const model = buildStatementsPage(
+      emptyState({
+        profile,
+        years: [year],
+        books: [task4Books],
+        ledger: [
+          line("business_income", 1000, "Sales", "bi-1"),
+          line("business_expense", 5000, "Supplies", "be-1"),
+        ],
+      }),
+    );
+
+    expect(model.statements?.balance_sheet.cash).toBe(-3000);
+    expect(
+      model.pack?.balanceSheet.some((row) => row.label === "BANK OVERDRAFT"),
+    ).toBe(true);
+    expect(
+      model.pack?.trialBalance.rows.some(
+        (row) => row.description === "BANK OVERDRAFT" && row.ytdCredit === 3000,
+      ),
+    ).toBe(true);
+    expect(model.pack?.trialBalance.balanced).toBe(true);
+  });
+
+  it("shows self-billed item descriptions on the statements and keeps the reference on the schedule", () => {
+    const profile = emptyTaxProfile();
+    profile.full_name = "Amina";
+    const year = emptyTaxYear();
+    year.has_business = true;
+    year.form = "B";
+
+    const expense = line(
+      "business_expense",
+      53000,
+      "self-billed SBI-0001",
+      "be-sbi-1",
+    );
+    expense.source = "invoice_import";
+    expense.source_document_id = "sbi-1";
+
+    const model = buildStatementsPage(
+      emptyState({
+        profile,
+        years: [year],
+        books: [task4Books],
+        ledger: [
+          line("business_income", 20000, "Sales", "bi-1"),
+          expense,
+        ],
+      }),
+      {
+        selfBilledInvoices: [
+          {
+            id: "sbi-1",
+            number: "SBI-0001",
+            issue_date: "2026-03-29",
+            supplier_name: "Mohd Idzuan Bin Aziz",
+            descriptions: ["Yamaha Tracer 9 GT (VKM2712)"],
+          },
+        ],
+      },
+    );
+
+    expect(model.expenseCategories).toEqual([
+      { category: "Yamaha Tracer 9 GT (VKM2712)", amount: 53000 },
+    ]);
+    expect(
+      model.pack?.profitAndLoss.some(
+        (row) => row.label === "YAMAHA TRACER 9 GT (VKM2712)",
+      ),
+    ).toBe(true);
+    expect(
+      model.pack?.profitAndLoss.some((row) =>
+        row.label.includes("SELF-BILLED SBI-0001"),
+      ),
+    ).toBe(false);
+    expect(model.pack?.selfBilledExpenses).toEqual([
+      {
+        date: "2026-06-01",
+        reference: "SBI-0001",
+        supplier: "Mohd Idzuan Bin Aziz",
+        description: "Yamaha Tracer 9 GT (VKM2712)",
+        amount: 53000,
+      },
+    ]);
+    expect(
+      model.pack?.complianceNotes.some((note) => note.includes("motor vehicle")),
+    ).toBe(true);
   });
 });

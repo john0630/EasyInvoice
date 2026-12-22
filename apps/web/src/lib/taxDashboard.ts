@@ -87,6 +87,10 @@ const RELIEF_LABELS: Record<string, string> = {
   housing_loan_interest: "Housing loan interest",
 };
 
+export function reliefLabel(key: string): string {
+  return RELIEF_LABELS[key] ?? key.replaceAll("_", " ");
+}
+
 const PROFILE_RELIEFS = new Set([
   "individual",
   "disabled_individual",

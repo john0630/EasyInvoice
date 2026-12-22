@@ -18,6 +18,11 @@ body {
   body {
     background: white;
   }
+  .statement-sheet {
+    break-inside: avoid;
+    box-shadow: none;
+    border: 0;
+  }
 }
 
 .notes-editor-content p.is-editor-empty:first-child::before {
