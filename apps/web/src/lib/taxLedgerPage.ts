@@ -7,6 +7,7 @@ import type {
   TaxLedgerKind,
   TaxLedgerLine,
   TaxTreatment,
+  TaxVaultFile,
 } from "./taxStorage";
 
 export const LEDGER_YA = 2026;
@@ -61,6 +62,19 @@ export type IncomeImportItem = {
   existingLineId?: string;
 };
 
+export type SelfBilledExpenseImportInvoice = {
+  id: string;
+  number: string;
+  issue_date: string;
+  status: "draft" | "ready";
+  total_payable_amount: number;
+};
+
+export type SelfBilledExpenseImportItem = {
+  invoice: SelfBilledExpenseImportInvoice;
+  canImport: boolean;
+};
+
 export type ManualLedgerInput = {
   date: string;
   description: string;
@@ -94,6 +108,14 @@ export function isWizardLedgerKind(value: string): boolean {
   return (WIZARD_LEDGER_KINDS as readonly string[]).includes(value);
 }
 
+export function ledgerAttachmentForLine(
+  line: Pick<TaxLedgerLine, "vault_file_id">,
+  vault: TaxVaultFile[],
+): TaxVaultFile | null {
+  if (!line.vault_file_id) return null;
+  return vault.find((file) => file.id === line.vault_file_id) ?? null;
+}
+
 export function ledgerLinesForYa(
   ledger: TaxLedgerLine[],
   ya: number,
@@ -118,6 +140,21 @@ export function listIncomeImportDocuments(
         canImportDocument(doc, ledger).ok,
     )
     .map((doc) => ({ doc, canImport: true }));
+}
+
+export function listSelfBilledExpenseImportDocuments(
+  invoices: SelfBilledExpenseImportInvoice[],
+  ledger: ImportLedgerRef[],
+  ya = LEDGER_YA,
+): SelfBilledExpenseImportItem[] {
+  return invoices
+    .filter(
+      (invoice) =>
+        invoice.status === "ready" &&
+        issueDateYear(invoice.issue_date) === ya &&
+        !ledger.some((line) => line.source_document_id === invoice.id),
+    )
+    .map((invoice) => ({ invoice, canImport: true }));
 }
 
 function parseAmount(value: string): number | null {

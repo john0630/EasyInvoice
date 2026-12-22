@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   LEDGER_YA,
   buildManualLedgerLine,
+  ledgerAttachmentForLine,
   ledgerLinesForYa,
   listIncomeImportDocuments,
+  listSelfBilledExpenseImportDocuments,
   taxTreatmentForKind,
 } from "./taxLedgerPage";
 
@@ -52,6 +54,30 @@ const selfBilled = {
   amount_paid: null,
 };
 
+const readySelfBilled = {
+  id: "sbi-1",
+  number: "SBI-0001",
+  issue_date: "2026-05-01",
+  status: "ready" as const,
+  total_payable_amount: 244.4,
+};
+
+const draftSelfBilled = {
+  id: "sbi-draft",
+  number: "SBI-0002",
+  issue_date: "2026-06-01",
+  status: "draft" as const,
+  total_payable_amount: 80,
+};
+
+const readySelfBilled2025 = {
+  id: "sbi-2025",
+  number: "SBI-2025",
+  issue_date: "2025-11-02",
+  status: "ready" as const,
+  total_payable_amount: 50,
+};
+
 describe("listIncomeImportDocuments", () => {
   it("lists saved invoices and receipts", () => {
     const items = listIncomeImportDocuments([invoice, receipt, proforma], []);
@@ -80,6 +106,71 @@ describe("listIncomeImportDocuments", () => {
   it("lists only invoices and receipts whose issue_date year is 2026", () => {
     const items = listIncomeImportDocuments([invoice, invoice2025, receipt], []);
     expect(items.map((item) => item.doc.id)).toEqual(["inv-1", "rec-1"]);
+  });
+});
+
+describe("listSelfBilledExpenseImportDocuments", () => {
+  it("lists ready YA 2026 self-billed invoices", () => {
+    const items = listSelfBilledExpenseImportDocuments(
+      [readySelfBilled, draftSelfBilled, readySelfBilled2025],
+      [],
+    );
+    expect(items.map((item) => item.invoice.id)).toEqual(["sbi-1"]);
+    expect(items[0]?.invoice.total_payable_amount).toBe(244.4);
+  });
+
+  it("omits drafts", () => {
+    const items = listSelfBilledExpenseImportDocuments([draftSelfBilled], []);
+    expect(items).toEqual([]);
+  });
+
+  it("omits self-billed invoices from another year", () => {
+    const items = listSelfBilledExpenseImportDocuments(
+      [readySelfBilled2025],
+      [],
+    );
+    expect(items).toEqual([]);
+  });
+
+  it("omits self-billed invoices that are already imported", () => {
+    const items = listSelfBilledExpenseImportDocuments(
+      [readySelfBilled],
+      [{ id: "line-9", source_document_id: "sbi-1" }],
+    );
+    expect(items).toEqual([]);
+  });
+});
+
+describe("ledgerAttachmentForLine", () => {
+  const vaultFile = {
+    id: "vault-1",
+    ya: 2026,
+    original_filename: "lifestyle-receipt.pdf",
+    mime_type: "application/pdf",
+    category: "tax-relief",
+    relief_type: "lifestyle",
+    date: "2026-12-22",
+    amount: 200,
+    description: "Lifestyle books receipt",
+    storage_path: "data/tax-uploads/2026/tax-relief/vault-1-lifestyle-receipt.pdf",
+  };
+
+  it("returns the vault file when the ledger line has an attachment", () => {
+    expect(
+      ledgerAttachmentForLine({ vault_file_id: "vault-1" }, [vaultFile]),
+    ).toEqual(vaultFile);
+  });
+
+  it("returns null when the ledger line has no attachment", () => {
+    expect(
+      ledgerAttachmentForLine({ vault_file_id: null }, [vaultFile]),
+    ).toBeNull();
+  });
+
+  it("returns null when the linked vault file is missing", () => {
+    expect(
+      ledgerAttachmentForLine({ vault_file_id: "missing-file" }, [vaultFile]),
+    ).toBeNull();
   });
 });
 

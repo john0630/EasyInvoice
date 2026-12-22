@@ -22,7 +22,7 @@ Header navigation: **Home**, **Tax** (`/tax/wizard`), **Vault**, **Ledger**, **D
 
 - **Tax wizard** (`/tax/wizard`) — first-time filing guide with clickable steps 1–7: about you, income, salary, business, other income, reliefs, and review
 - **Vault** (`/tax/vault`) — upload and classify receipts, invoices, bills, EA forms, and bank statements
-- **Ledger** (`/tax/ledger`) — income, expense, relief, and other lines; optional import of saved invoices and receipts
+- **Ledger** (`/tax/ledger`) — income, expense, relief, and other lines; optional import of saved invoices and receipts as business income, and ready self-billed invoices as business expenses with the PDF stored in the vault
 - **Statements** (`/tax/statements`) — Form B profit and loss, balance sheet, and capital account
 - **MyTax pack** (`/tax/pack`) — tax computation, relief schedule, Form BE or Form B field map, statements when Form B applies, evidence index, and PCB / rebate / zakat summary
 

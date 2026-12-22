@@ -43,12 +43,18 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
   URL.revokeObjectURL(url);
 }
 
+export async function renderSelfBilledPdfBlob(
+  data: SelfBilledPdfData,
+): Promise<Blob> {
+  const doc = getSelfBilledPdfDocument(data) as ReactElement<DocumentProps>;
+  return pdf(doc).toBlob();
+}
+
 export async function downloadSelfBilledPdf(
   data: SelfBilledPdfData,
   filename: string,
 ): Promise<void> {
-  const doc = getSelfBilledPdfDocument(data) as ReactElement<DocumentProps>;
-  const blob = await pdf(doc).toBlob();
+  const blob = await renderSelfBilledPdfBlob(data);
   triggerBlobDownload(blob, filename);
 }
 

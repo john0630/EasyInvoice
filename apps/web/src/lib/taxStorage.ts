@@ -574,6 +574,32 @@ export async function deleteLedgerLine(id: string): Promise<void> {
   writeJson(BROWSER_KEYS.taxLedger, ledger);
 }
 
+async function deleteCloudVaultFile(id: string): Promise<void> {
+  const orgId = taxOrganizationId;
+  if (!orgId) throw new Error("Tax organisation is not ready");
+  const { error } = await supabase
+    .from("tax_vault_files")
+    .delete()
+    .eq("organization_id", orgId)
+    .eq("id", id);
+  if (error) throw cloudWriteError(error);
+}
+
+export async function deleteTaxVaultFile(id: string): Promise<void> {
+  if (usingCloudTaxStorage()) {
+    await deleteCloudVaultFile(id);
+    writeCloudCache({
+      ...cloudCache,
+      vault: cloudCache.vault.filter((item) => item.id !== id),
+    });
+    return;
+  }
+  const vault = readArray<TaxVaultFile>(BROWSER_KEYS.taxVault).filter(
+    (item) => item.id !== id,
+  );
+  writeJson(BROWSER_KEYS.taxVault, vault);
+}
+
 export async function saveTaxVaultFile(file: TaxVaultFile): Promise<void> {
   if (usingCloudTaxStorage()) {
     await writeCloudVaultFile(file);
