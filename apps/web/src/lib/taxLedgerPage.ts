@@ -163,6 +163,18 @@ export function ledgerAttachmentForLine(
   return vault.find((file) => file.id === line.vault_file_id) ?? null;
 }
 
+export function ledgerDocumentPreviewPath(
+  line: Pick<
+    TaxLedgerLine,
+    "source" | "kind" | "source_document_id" | "vault_file_id"
+  >,
+): string | null {
+  if (line.vault_file_id) return null;
+  if (line.source !== "invoice_import" || !line.source_document_id) return null;
+  if (line.kind !== "business_income") return null;
+  return `/documents/${line.source_document_id}`;
+}
+
 export function ledgerLinesForYa(
   ledger: TaxLedgerLine[],
   ya: number,
@@ -177,9 +189,14 @@ export const LEDGER_KIND_FILTER_ALL = "all";
 export const LEDGER_CATEGORY_FILTER_ALL = "all";
 export const LEDGER_CATEGORY_FILTER_UNCATEGORISED = "uncategorised";
 
+export const LEDGER_CLAIMED_FILTER_ALL = "all";
+export const LEDGER_CLAIMED_FILTER_CLAIMED = "claimed";
+export const LEDGER_CLAIMED_FILTER_UNCLAIMED = "unclaimed";
+
 export type LedgerLineFilters = {
   kind: string;
   category: string;
+  claimed?: string;
 };
 
 function isExpenseLikeLedgerKind(kind: string): boolean {
@@ -191,18 +208,53 @@ function isExpenseLikeLedgerKind(kind: string): boolean {
 }
 
 export function filterLedgerLines<
-  T extends Pick<TaxLedgerLine, "kind" | "expense_head">,
+  T extends Pick<TaxLedgerLine, "kind" | "expense_head" | "claimed">,
 >(lines: T[], filters: LedgerLineFilters): T[] {
   const kind = filters.kind.trim() || LEDGER_KIND_FILTER_ALL;
   const category = filters.category.trim() || LEDGER_CATEGORY_FILTER_ALL;
+  const claimed = filters.claimed?.trim() || LEDGER_CLAIMED_FILTER_ALL;
   return lines.filter((line) => {
     if (kind !== LEDGER_KIND_FILTER_ALL && line.kind !== kind) return false;
+    if (claimed === LEDGER_CLAIMED_FILTER_CLAIMED) {
+      if (!isExpenseLikeLedgerKind(line.kind) || !line.claimed) return false;
+    } else if (claimed === LEDGER_CLAIMED_FILTER_UNCLAIMED) {
+      if (!isExpenseLikeLedgerKind(line.kind) || line.claimed) return false;
+    }
     if (category === LEDGER_CATEGORY_FILTER_ALL) return true;
     if (category === LEDGER_CATEGORY_FILTER_UNCATEGORISED) {
       return isExpenseLikeLedgerKind(line.kind) && !isExpenseHead(line.expense_head);
     }
     return line.expense_head === category;
   });
+}
+
+export function canMarkLedgerLineClaimed(kind: string): boolean {
+  return isExpenseLikeLedgerKind(kind);
+}
+
+export function setLedgerLineClaimed(
+  line: TaxLedgerLine,
+  claimed: boolean,
+  claimedAt = new Date().toISOString(),
+): TaxLedgerLine {
+  if (!canMarkLedgerLineClaimed(line.kind)) {
+    throw new Error("Only expenses can be marked as claimed");
+  }
+  if (!claimed) {
+    return { ...line, claimed: false, claimed_at: null };
+  }
+  return {
+    ...line,
+    claimed: true,
+    claimed_at: line.claimed && line.claimed_at ? line.claimed_at : claimedAt,
+  };
+}
+
+export function formatClaimedAt(value: string | null | undefined): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString("en-MY");
 }
 
 export const LEDGER_MONTH_FILTERS = [
@@ -229,6 +281,7 @@ export type LedgerSummary = {
   personal: number;
   drawings: number;
   other: number;
+  unclaimedExpenses: number;
   lineCount: number;
 };
 
@@ -322,7 +375,7 @@ function roundMoney(value: number): number {
 }
 
 export function summariseLedgerLines(
-  lines: Pick<TaxLedgerLine, "kind" | "amount">[],
+  lines: Pick<TaxLedgerLine, "kind" | "amount" | "claimed">[],
 ): LedgerSummary {
   const summary: LedgerSummary = {
     income: 0,
@@ -332,6 +385,7 @@ export function summariseLedgerLines(
     personal: 0,
     drawings: 0,
     other: 0,
+    unclaimedExpenses: 0,
     lineCount: lines.length,
   };
 
@@ -355,6 +409,9 @@ export function summariseLedgerLines(
     } else {
       summary.other += line.amount;
     }
+    if (isExpenseLikeLedgerKind(line.kind) && !line.claimed) {
+      summary.unclaimedExpenses += line.amount;
+    }
   }
 
   return {
@@ -365,6 +422,7 @@ export function summariseLedgerLines(
     personal: roundMoney(summary.personal),
     drawings: roundMoney(summary.drawings),
     other: roundMoney(summary.other),
+    unclaimedExpenses: roundMoney(summary.unclaimedExpenses),
     lineCount: summary.lineCount,
   };
 }
@@ -461,6 +519,8 @@ export function buildManualLedgerLine(
       source: "manual",
       expense_head: expenseHead,
       statement_description: "",
+      claimed: false,
+      claimed_at: null,
     },
   };
 }
@@ -527,6 +587,11 @@ export function buildUpdatedLedgerLine(
         kind === "business_expense" || kind === "capital_purchase"
           ? statementDescription
           : "",
+      claimed: canMarkLedgerLineClaimed(kind) ? Boolean(existing.claimed) : false,
+      claimed_at:
+        canMarkLedgerLineClaimed(kind) && existing.claimed
+          ? existing.claimed_at ?? null
+          : null,
     },
   };
 }

@@ -155,6 +155,15 @@ export function classifyVaultFile(args: {
     source: "upload",
     vault_file_id: args.file.id,
     source_document_id: existing?.source_document_id ?? null,
+    claimed:
+      mapping.kind === "business_expense" || mapping.kind === "personal"
+        ? Boolean(existing?.claimed)
+        : false,
+    claimed_at:
+      (mapping.kind === "business_expense" || mapping.kind === "personal") &&
+      existing?.claimed
+        ? existing.claimed_at ?? null
+        : null,
   };
 
   return { file, ledgerLine, deleteLedgerId: null };

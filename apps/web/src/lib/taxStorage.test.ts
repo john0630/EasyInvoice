@@ -136,6 +136,28 @@ describe("taxStorage", () => {
       id: "line-old",
       expense_head: "",
       statement_description: "",
+      claimed: false,
+      claimed_at: null,
+    });
+  });
+
+  it("saves whether an expense has been claimed and paid to the payer", async () => {
+    await saveLedgerLine({
+      id: "line-claimed",
+      ya: 2026,
+      date: "2026-12-17",
+      description: "Laptop screen",
+      amount: 215.22,
+      kind: "business_expense",
+      tax_treatment: "taxable",
+      source: "manual",
+      claimed: true,
+      claimed_at: "2026-12-23T02:15:00.000Z",
+    });
+    expect(loadTaxState().ledger[0]).toMatchObject({
+      id: "line-claimed",
+      claimed: true,
+      claimed_at: "2026-12-23T02:15:00.000Z",
     });
   });
 

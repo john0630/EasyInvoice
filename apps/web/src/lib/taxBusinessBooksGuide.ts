@@ -73,5 +73,11 @@ export function buildWizardBooksLine(input: {
     source: input.existing?.source ?? "manual",
     vault_file_id: input.existing?.vault_file_id ?? null,
     source_document_id: input.existing?.source_document_id ?? null,
+    claimed:
+      input.kind === "capital_purchase" ? Boolean(input.existing?.claimed) : false,
+    claimed_at:
+      input.kind === "capital_purchase" && input.existing?.claimed
+        ? input.existing.claimed_at ?? null
+        : null,
   };
 }

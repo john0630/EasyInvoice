@@ -89,6 +89,8 @@ export type TaxLedgerLine = {
   source_document_id?: string | null;
   expense_head?: string;
   statement_description?: string;
+  claimed?: boolean;
+  claimed_at?: string | null;
 };
 
 export type TaxVaultFile = {
@@ -287,6 +289,11 @@ function mapLedger(row: Record<string, unknown>): TaxLedgerLine {
             ? expenseHead
             : "",
     statement_description: asString(row.statement_description).slice(0, 200),
+    claimed: Boolean(row.claimed),
+    claimed_at:
+      Boolean(row.claimed) && asString(row.claimed_at)
+        ? asString(row.claimed_at)
+        : null,
   };
 }
 
@@ -397,6 +404,8 @@ async function writeCloudLedgerLine(line: TaxLedgerLine): Promise<void> {
       source_document_id: line.source_document_id ?? null,
       expense_head: line.expense_head ?? "",
       statement_description: line.statement_description ?? "",
+      claimed: Boolean(line.claimed),
+      claimed_at: line.claimed ? line.claimed_at ?? null : null,
       created_by: createdBy,
     },
     { onConflict: "organization_id,id" },

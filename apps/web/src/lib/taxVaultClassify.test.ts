@@ -163,6 +163,46 @@ describe("classifyVaultFile", () => {
     expect(result.ledgerLine?.vault_file_id).toBe("file-1");
   });
 
+  it("keeps a claimed business expense claimed when the vault file is reclassified", () => {
+    const existing: TaxLedgerLine = {
+      id: vaultLedgerLineId("file-1"),
+      ya: 2026,
+      date: "2026-03-01",
+      description: "Laptop screen",
+      amount: 215.22,
+      kind: "business_expense",
+      tax_treatment: "taxable",
+      source: "upload",
+      vault_file_id: "file-1",
+      claimed: true,
+      claimed_at: "2026-12-23T02:15:00.000Z",
+    };
+
+    const result = classifyVaultFile({
+      file: vaultFile({
+        category: "business-expense",
+        date: "2026-03-01",
+        amount: 215.22,
+        description: "Laptop screen",
+      }),
+      input: {
+        date: "2026-03-02",
+        amount: "215.22",
+        description: "Laptop screen replacement",
+        category: "business-expense",
+        relief_type: "",
+      },
+      ledger: [existing],
+    });
+
+    expect(result.ledgerLine).toMatchObject({
+      id: existing.id,
+      kind: "business_expense",
+      claimed: true,
+      claimed_at: "2026-12-23T02:15:00.000Z",
+    });
+  });
+
   it("does not create a ledger line for supporting documents", () => {
     const result = classifyVaultFile({
       file: vaultFile(),

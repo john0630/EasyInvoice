@@ -171,7 +171,7 @@ A **Local mode** badge appears in the header. Documents, saved contacts, and tax
 1. Open the homepage tax dashboard. If no profile exists, choose **Start tax wizard**.
 2. Complete the wizard: residency, income sources (Form BE or Form B), EA/EC figures, business books when Form B applies, other income, and reliefs.
 3. Upload evidence in **Vault** and classify each file.
-4. Review or add lines in **Ledger**. Saved invoices and receipts can be imported as business income. Self-billed invoices and manual expense lines can carry an optional expense head. To ask OpenAI to suggest or check a head, paste your API key on the ledger for this session only. Categorisation uses `pnpm dev` so the local proxy can reach OpenAI.
+4. Review or add lines in **Ledger**. Saved invoices and receipts can be imported as business income. Self-billed invoices and manual expense lines can carry an optional expense head. Mark an expense as **Claimed** after the payer has been paid. The ledger records the claimed date and time. Unclaiming asks for confirmation first. To ask OpenAI to suggest or check a head, paste your API key on the ledger for this session only. Categorisation uses `pnpm dev` so the local proxy can reach OpenAI. Cloud users need `npx supabase db push` for the claimed columns.
 5. For Form B, open **Statements** to review P&L, balance sheet, and capital account.
 6. Open **MyTax pack**, generate the downloads, then log in to MyTax, open e-Filing, and enter the mapped figures. Keep the file for 7 years.
 

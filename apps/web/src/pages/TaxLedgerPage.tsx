@@ -22,6 +22,9 @@ import {
   DEFAULT_LEDGER_PAGE_SIZE,
   LEDGER_CATEGORY_FILTER_ALL,
   LEDGER_CATEGORY_FILTER_UNCATEGORISED,
+  LEDGER_CLAIMED_FILTER_ALL,
+  LEDGER_CLAIMED_FILTER_CLAIMED,
+  LEDGER_CLAIMED_FILTER_UNCLAIMED,
   LEDGER_KIND_FILTER_ALL,
   LEDGER_KINDS,
   LEDGER_MONTH_FILTERS,
@@ -32,14 +35,18 @@ import {
   WIZARD_LEDGER_KINDS,
   buildManualLedgerLine,
   buildUpdatedLedgerLine,
+  canMarkLedgerLineClaimed,
+  formatClaimedAt,
   filterLedgerLines,
   filterLedgerLinesByMonth,
   isLedgerMonthFilter,
   isLedgerPageSize,
   ledgerAttachmentForLine,
+  ledgerDocumentPreviewPath,
   ledgerLinesForYa,
   ledgerPageForLineId,
   paginateLedgerLines,
+  setLedgerLineClaimed,
   summariseLedgerLines,
   listIncomeImportDocuments,
   listSelfBilledExpenseImportDocuments,
@@ -186,6 +193,11 @@ export function TaxLedgerPage() {
   const [ledgerMonthFilter, setLedgerMonthFilter] = useState(
     DEFAULT_LEDGER_MONTH_FILTER,
   );
+  const [ledgerClaimedFilter, setLedgerClaimedFilter] = useState(
+    LEDGER_CLAIMED_FILTER_ALL,
+  );
+  const [claimingId, setClaimingId] = useState<string | null>(null);
+  const [unclaimLine, setUnclaimLine] = useState<TaxLedgerLine | null>(null);
   const ledgerLinesRef = useRef<HTMLElement | null>(null);
   const scrollLedgerLinesAfterPageChange = useRef(false);
   const attachmentInputRef = useRef<HTMLInputElement | null>(null);
@@ -268,8 +280,9 @@ export function TaxLedgerPage() {
       filterLedgerLines(monthLines, {
         kind: ledgerKindFilter,
         category: ledgerCategoryFilter,
+        claimed: ledgerClaimedFilter,
       }),
-    [monthLines, ledgerKindFilter, ledgerCategoryFilter],
+    [monthLines, ledgerKindFilter, ledgerCategoryFilter, ledgerClaimedFilter],
   );
   const pagedLines = useMemo(
     () => paginateLedgerLines(filteredLines, ledgerPage, ledgerPageSize),
@@ -294,6 +307,7 @@ export function TaxLedgerPage() {
       if (!yearLines.some((line) => line.id === lineId)) return;
       setLedgerKindFilter(LEDGER_KIND_FILTER_ALL);
       setLedgerCategoryFilter(LEDGER_CATEGORY_FILTER_ALL);
+      setLedgerClaimedFilter(LEDGER_CLAIMED_FILTER_ALL);
       setLedgerMonthFilter(DEFAULT_LEDGER_MONTH_FILTER);
       const page = ledgerPageForLineId(yearLines, lineId, ledgerPageSize);
       if (page) setLedgerPage(page);
@@ -374,6 +388,23 @@ export function TaxLedgerPage() {
       toast.error(error instanceof Error ? error.message : "Save failed");
     } finally {
       setEditSaving(false);
+    }
+  };
+
+  const handleClaimedChange = async (line: TaxLedgerLine, claimed: boolean) => {
+    setClaimingId(line.id);
+    try {
+      await saveLedgerLine(setLedgerLineClaimed(line, claimed));
+      reloadLedger();
+      toast.success(
+        claimed
+          ? "Marked as claimed. The payer has been paid."
+          : "Marked as unclaimed.",
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Save failed");
+    } finally {
+      setClaimingId(null);
     }
   };
 
@@ -599,6 +630,14 @@ export function TaxLedgerPage() {
               <p className="mt-1 text-lg font-semibold">{formatSummaryRm(summary.other)}</p>
             </div>
           ) : null}
+          <div className="rounded-lg bg-slate-50 p-3">
+            <p className="text-xs uppercase tracking-wide text-slate-500">
+              Unclaimed expenses
+            </p>
+            <p className="mt-1 text-lg font-semibold">
+              {formatSummaryRm(summary.unclaimedExpenses)}
+            </p>
+          </div>
         </div>
         <p className="mt-3 text-sm text-slate-500">
           {summary.lineCount} ledger {summary.lineCount === 1 ? "line" : "lines"} in
@@ -683,6 +722,52 @@ export function TaxLedgerPage() {
         </div>
       ) : null}
 
+      {unclaimLine ? (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 px-4"
+          onClick={() => setUnclaimLine(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="unclaim-expense-title"
+            className="w-full max-w-md rounded-lg bg-white p-4 shadow-lg"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 id="unclaim-expense-title" className="text-lg font-semibold">
+              Unclaim this expense?
+            </h2>
+            <p className="mt-2 text-sm text-slate-600">
+              {unclaimLine.description} is marked as paid to the payer
+              {formatClaimedAt(unclaimLine.claimed_at)
+                ? ` on ${formatClaimedAt(unclaimLine.claimed_at)}`
+                : ""}
+              . Unclaiming will clear that status and the claimed date and time.
+            </p>
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm"
+                onClick={() => setUnclaimLine(null)}
+              >
+                Keep claimed
+              </button>
+              <button
+                type="button"
+                className="rounded-lg bg-amber-600 px-3 py-1.5 text-sm text-white"
+                onClick={() => {
+                  const line = unclaimLine;
+                  setUnclaimLine(null);
+                  void handleClaimedChange(line, false);
+                }}
+              >
+                Unclaim
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <section ref={ledgerLinesRef} id="ledger-lines" className="mb-8 scroll-mt-4">
         <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
           <div className="flex items-center gap-2">
@@ -738,6 +823,21 @@ export function TaxLedgerPage() {
                 </select>
               </label>
               <label className="text-sm text-slate-600">
+                <span className="mr-2">Claimed</span>
+                <select
+                  className="rounded-lg border border-slate-200 px-2 py-1 text-sm"
+                  value={ledgerClaimedFilter}
+                  onChange={(event) => {
+                    setLedgerClaimedFilter(event.target.value);
+                    setLedgerPage(1);
+                  }}
+                >
+                  <option value={LEDGER_CLAIMED_FILTER_ALL}>All</option>
+                  <option value={LEDGER_CLAIMED_FILTER_UNCLAIMED}>Unclaimed</option>
+                  <option value={LEDGER_CLAIMED_FILTER_CLAIMED}>Claimed</option>
+                </select>
+              </label>
+              <label className="text-sm text-slate-600">
                 <span className="mr-2">Lines per page</span>
                 <select
                   className="rounded-lg border border-slate-200 px-2 py-1 text-sm"
@@ -769,16 +869,18 @@ export function TaxLedgerPage() {
           <ul className="space-y-2">
             {pagedLines.items.map((line) => {
               const attachment = ledgerAttachmentForLine(line, vault);
-              const previewUrl = attachment ? taxUploadUrl(attachment.id) : "";
+              const previewUrl = attachment
+                ? taxUploadUrl(attachment.id)
+                : ledgerDocumentPreviewPath(line) ?? "";
               return (
               <li
                 key={line.id}
                 id={`ledger-line-${line.id}`}
                 className="rounded-lg border border-slate-200 bg-white px-4 py-3"
               >
-                <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="space-y-2">
                   <div>
-                    {attachment && previewUrl ? (
+                    {previewUrl ? (
                       <a
                         href={previewUrl}
                         target="_blank"
@@ -802,14 +904,35 @@ export function TaxLedgerPage() {
                         {line.statement_description
                           ? ` · ${line.statement_description}`
                           : ""}
+                        {` · ${line.claimed ? "Claimed" : "Unclaimed"}`}
+                        {line.claimed && formatClaimedAt(line.claimed_at)
+                          ? ` · ${formatClaimedAt(line.claimed_at)}`
+                          : ""}
                       </p>
                     ) : null}
                     {reviewErrors[line.id] ? (
                       <p className="text-sm text-red-500">{reviewErrors[line.id]}</p>
                     ) : null}
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     <p className="font-medium">{formatRm(line.amount)}</p>
+                    {canMarkLedgerLineClaimed(line.kind) ? (
+                      <label className="flex items-center gap-1 text-xs text-slate-600">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(line.claimed)}
+                          disabled={claimingId === line.id}
+                          onChange={(event) => {
+                            if (event.target.checked) {
+                              void handleClaimedChange(line, true);
+                              return;
+                            }
+                            setUnclaimLine(line);
+                          }}
+                        />
+                        Claimed
+                      </label>
+                    ) : null}
                     {isExpenseLikeKind(line.kind) ? (
                       <button
                         type="button"

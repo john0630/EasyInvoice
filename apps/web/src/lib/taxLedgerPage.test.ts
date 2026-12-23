@@ -5,8 +5,11 @@ import {
   buildManualLedgerLine,
   buildUpdatedLedgerLine,
   ledgerAttachmentForLine,
+  ledgerDocumentPreviewPath,
   filterLedgerLines,
   filterLedgerLinesByMonth,
+  formatClaimedAt,
+  setLedgerLineClaimed,
   ledgerLinesForYa,
   ledgerMonthRange,
   summariseLedgerLines,
@@ -178,6 +181,52 @@ describe("ledgerAttachmentForLine", () => {
   it("returns null when the linked vault file is missing", () => {
     expect(
       ledgerAttachmentForLine({ vault_file_id: "missing-file" }, [vaultFile]),
+    ).toBeNull();
+  });
+});
+
+describe("ledgerDocumentPreviewPath", () => {
+  it("returns the document page for an imported invoice", () => {
+    expect(
+      ledgerDocumentPreviewPath({
+        source: "invoice_import",
+        kind: "business_income",
+        source_document_id: "inv-1",
+        vault_file_id: null,
+      }),
+    ).toBe("/documents/inv-1");
+  });
+
+  it("returns the document page for an imported receipt", () => {
+    expect(
+      ledgerDocumentPreviewPath({
+        source: "invoice_import",
+        kind: "business_income",
+        source_document_id: "rcp-1",
+        vault_file_id: null,
+      }),
+    ).toBe("/documents/rcp-1");
+  });
+
+  it("returns null when a vault attachment already provides the preview", () => {
+    expect(
+      ledgerDocumentPreviewPath({
+        source: "invoice_import",
+        kind: "capital_purchase",
+        source_document_id: "sbi-1",
+        vault_file_id: "vault-1",
+      }),
+    ).toBeNull();
+  });
+
+  it("returns null for a manual ledger line", () => {
+    expect(
+      ledgerDocumentPreviewPath({
+        source: "manual",
+        kind: "business_income",
+        source_document_id: null,
+        vault_file_id: null,
+      }),
     ).toBeNull();
   });
 });
@@ -373,6 +422,29 @@ describe("buildUpdatedLedgerLine", () => {
     });
   });
 
+  it("keeps the claimed datetime when editing a claimed expense", () => {
+    const result = buildUpdatedLedgerLine(
+      {
+        ...existing,
+        claimed: true,
+        claimed_at: "2026-12-23T02:15:00.000Z",
+      },
+      {
+        date: "2026-06-11",
+        description: "Laptop screens for customer repairs",
+        amount: "180",
+        kind: "business_expense",
+        expense_head: "purchases",
+      },
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.line).toMatchObject({
+      claimed: true,
+      claimed_at: "2026-12-23T02:15:00.000Z",
+    });
+  });
+
   it("keeps a wizard-owned kind when editing amount and description", () => {
     const result = buildUpdatedLedgerLine(
       {
@@ -470,11 +542,13 @@ describe("filterLedgerLines", () => {
       id: "purchase-1",
       kind: "business_expense" as const,
       expense_head: "purchases",
+      claimed: true,
     },
     {
       id: "blank-expense",
       kind: "business_expense" as const,
       expense_head: "",
+      claimed: false,
     },
     {
       id: "capital-1",
@@ -525,6 +599,103 @@ describe("filterLedgerLines", () => {
         category: "purchases",
       }).map((line) => line.id),
     ).toEqual(["purchase-1"]);
+  });
+
+  it("keeps only claimed expenses", () => {
+    expect(
+      filterLedgerLines(lines, {
+        kind: "all",
+        category: "all",
+        claimed: "claimed",
+      }).map((line) => line.id),
+    ).toEqual(["purchase-1"]);
+  });
+
+  it("keeps only unclaimed expenses", () => {
+    expect(
+      filterLedgerLines(lines, {
+        kind: "all",
+        category: "all",
+        claimed: "unclaimed",
+      }).map((line) => line.id),
+    ).toEqual(["blank-expense", "capital-1"]);
+  });
+});
+
+describe("setLedgerLineClaimed", () => {
+  const expense = {
+    id: "line-1",
+    ya: 2026,
+    date: "2026-12-17",
+    description: "Laptop screen",
+    amount: 215.22,
+    kind: "business_expense" as const,
+    tax_treatment: "taxable" as const,
+    source: "manual" as const,
+    claimed: false,
+  };
+
+  it("marks an expense as claimed after the payer is paid", () => {
+    expect(
+      setLedgerLineClaimed(expense, true, "2026-12-23T02:15:00.000Z"),
+    ).toMatchObject({
+      id: "line-1",
+      claimed: true,
+      claimed_at: "2026-12-23T02:15:00.000Z",
+    });
+  });
+
+  it("clears the claimed datetime when an expense is unclaimed", () => {
+    expect(
+      setLedgerLineClaimed(
+        {
+          ...expense,
+          claimed: true,
+          claimed_at: "2026-12-23T02:15:00.000Z",
+        },
+        false,
+      ),
+    ).toMatchObject({
+      claimed: false,
+      claimed_at: null,
+    });
+  });
+
+  it("keeps the original claimed datetime when an expense is already claimed", () => {
+    expect(
+      setLedgerLineClaimed(
+        {
+          ...expense,
+          claimed: true,
+          claimed_at: "2026-12-23T02:15:00.000Z",
+        },
+        true,
+        "2026-12-23T04:00:00.000Z",
+      ),
+    ).toMatchObject({
+      claimed: true,
+      claimed_at: "2026-12-23T02:15:00.000Z",
+    });
+  });
+
+  it("rejects claiming a non-expense line", () => {
+    expect(() =>
+      setLedgerLineClaimed(
+        { ...expense, kind: "business_income", description: "Sale" },
+        true,
+      ),
+    ).toThrow(/expense/i);
+  });
+});
+
+describe("formatClaimedAt", () => {
+  it("formats a claimed datetime for the ledger", () => {
+    expect(formatClaimedAt("2026-12-23T02:15:00.000Z")).toMatch(/2026/);
+  });
+
+  it("returns blank when there is no claimed datetime", () => {
+    expect(formatClaimedAt(null)).toBe("");
+    expect(formatClaimedAt("")).toBe("");
   });
 });
 
@@ -605,7 +776,7 @@ describe("summariseLedgerLines", () => {
       summariseLedgerLines([
         { kind: "business_income", amount: 2800 },
         { kind: "employment", amount: 1000 },
-        { kind: "business_expense", amount: 215.22 },
+        { kind: "business_expense", amount: 215.22, claimed: true },
         { kind: "business_expense", amount: 115 },
         { kind: "capital_purchase", amount: 1500 },
         { kind: "relief", amount: 4000 },
@@ -620,6 +791,7 @@ describe("summariseLedgerLines", () => {
       personal: 50,
       drawings: 200,
       other: 0,
+      unclaimedExpenses: 1665,
       lineCount: 8,
     });
   });
@@ -633,6 +805,7 @@ describe("summariseLedgerLines", () => {
       personal: 0,
       drawings: 0,
       other: 0,
+      unclaimedExpenses: 0,
       lineCount: 0,
     });
   });
