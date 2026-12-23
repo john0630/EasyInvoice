@@ -127,6 +127,7 @@ export type ManualLedgerInput = {
   kind: string;
   relief_type?: string;
   expense_head?: string;
+  statement_description?: string;
 };
 
 export type ManualLedgerResult =
@@ -170,6 +171,206 @@ export function ledgerLinesForYa(
     .filter((line) => line.ya === ya)
     .slice()
     .sort((a, b) => b.date.localeCompare(a.date) || a.description.localeCompare(b.description));
+}
+
+export const LEDGER_KIND_FILTER_ALL = "all";
+export const LEDGER_CATEGORY_FILTER_ALL = "all";
+export const LEDGER_CATEGORY_FILTER_UNCATEGORISED = "uncategorised";
+
+export type LedgerLineFilters = {
+  kind: string;
+  category: string;
+};
+
+function isExpenseLikeLedgerKind(kind: string): boolean {
+  return (
+    kind === "business_expense" ||
+    kind === "capital_purchase" ||
+    kind === "personal"
+  );
+}
+
+export function filterLedgerLines<
+  T extends Pick<TaxLedgerLine, "kind" | "expense_head">,
+>(lines: T[], filters: LedgerLineFilters): T[] {
+  const kind = filters.kind.trim() || LEDGER_KIND_FILTER_ALL;
+  const category = filters.category.trim() || LEDGER_CATEGORY_FILTER_ALL;
+  return lines.filter((line) => {
+    if (kind !== LEDGER_KIND_FILTER_ALL && line.kind !== kind) return false;
+    if (category === LEDGER_CATEGORY_FILTER_ALL) return true;
+    if (category === LEDGER_CATEGORY_FILTER_UNCATEGORISED) {
+      return isExpenseLikeLedgerKind(line.kind) && !isExpenseHead(line.expense_head);
+    }
+    return line.expense_head === category;
+  });
+}
+
+export const LEDGER_MONTH_FILTERS = [
+  { id: "all", label: "All YA 2026" },
+  { id: "this_month", label: "This month" },
+  { id: "last_month", label: "Last month" },
+  { id: "last_3_months", label: "Last 3 months" },
+  { id: "last_6_months", label: "Last 6 months" },
+] as const;
+
+export type LedgerMonthFilter = (typeof LEDGER_MONTH_FILTERS)[number]["id"];
+export const DEFAULT_LEDGER_MONTH_FILTER: LedgerMonthFilter = "all";
+
+export type LedgerMonthRange = {
+  start: string;
+  end: string;
+};
+
+export type LedgerSummary = {
+  income: number;
+  expenses: number;
+  capitalPurchases: number;
+  reliefs: number;
+  personal: number;
+  drawings: number;
+  other: number;
+  lineCount: number;
+};
+
+function pad2(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+function isoDate(year: number, month: number, day: number): string {
+  return `${year}-${pad2(month)}-${pad2(day)}`;
+}
+
+function lastDayOfMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+function shiftMonth(
+  year: number,
+  month: number,
+  delta: number,
+): { year: number; month: number } {
+  const index = year * 12 + (month - 1) + delta;
+  return {
+    year: Math.floor(index / 12),
+    month: (index % 12) + 1,
+  };
+}
+
+function parseIsoDate(
+  value: string,
+): { year: number; month: number; day: number } | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  return {
+    year: Number(match[1]),
+    month: Number(match[2]),
+    day: Number(match[3]),
+  };
+}
+
+export function isLedgerMonthFilter(value: string): value is LedgerMonthFilter {
+  return LEDGER_MONTH_FILTERS.some((item) => item.id === value);
+}
+
+export function ledgerMonthRange(
+  filter: string,
+  asOf: string,
+): LedgerMonthRange | null {
+  if (filter === "all" || !isLedgerMonthFilter(filter)) return null;
+  const parsed = parseIsoDate(asOf);
+  if (!parsed) return null;
+
+  if (filter === "last_month") {
+    const previous = shiftMonth(parsed.year, parsed.month, -1);
+    return {
+      start: isoDate(previous.year, previous.month, 1),
+      end: isoDate(
+        previous.year,
+        previous.month,
+        lastDayOfMonth(previous.year, previous.month),
+      ),
+    };
+  }
+
+  const monthsBack =
+    filter === "this_month" ? 0 : filter === "last_3_months" ? 2 : 5;
+  const start = shiftMonth(parsed.year, parsed.month, -monthsBack);
+  return {
+    start: isoDate(start.year, start.month, 1),
+    end: isoDate(
+      parsed.year,
+      parsed.month,
+      lastDayOfMonth(parsed.year, parsed.month),
+    ),
+  };
+}
+
+export function filterLedgerLinesByMonth<T extends Pick<TaxLedgerLine, "date">>(
+  lines: T[],
+  filter: string,
+  asOf: string,
+): T[] {
+  const range = ledgerMonthRange(filter, asOf);
+  if (!range) return lines;
+  return lines.filter(
+    (line) => line.date >= range.start && line.date <= range.end,
+  );
+}
+
+function roundMoney(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+export function summariseLedgerLines(
+  lines: Pick<TaxLedgerLine, "kind" | "amount">[],
+): LedgerSummary {
+  const summary: LedgerSummary = {
+    income: 0,
+    expenses: 0,
+    capitalPurchases: 0,
+    reliefs: 0,
+    personal: 0,
+    drawings: 0,
+    other: 0,
+    lineCount: lines.length,
+  };
+
+  for (const line of lines) {
+    if (
+      line.kind === "business_income" ||
+      line.kind === "employment" ||
+      line.kind === "other_income"
+    ) {
+      summary.income += line.amount;
+    } else if (line.kind === "business_expense") {
+      summary.expenses += line.amount;
+    } else if (line.kind === "capital_purchase") {
+      summary.capitalPurchases += line.amount;
+    } else if (line.kind === "relief") {
+      summary.reliefs += line.amount;
+    } else if (line.kind === "personal") {
+      summary.personal += line.amount;
+    } else if (line.kind === "drawing") {
+      summary.drawings += line.amount;
+    } else {
+      summary.other += line.amount;
+    }
+  }
+
+  return {
+    income: roundMoney(summary.income),
+    expenses: roundMoney(summary.expenses),
+    capitalPurchases: roundMoney(summary.capitalPurchases),
+    reliefs: roundMoney(summary.reliefs),
+    personal: roundMoney(summary.personal),
+    drawings: roundMoney(summary.drawings),
+    other: roundMoney(summary.other),
+    lineCount: summary.lineCount,
+  };
+}
+
+export function todayIsoDate(now = new Date()): string {
+  return isoDate(now.getFullYear(), now.getMonth() + 1, now.getDate());
 }
 
 export function listIncomeImportDocuments(
@@ -260,6 +461,72 @@ export function buildManualLedgerLine(
       source: "manual",
       expense_head: expenseHead,
       statement_description: "",
+    },
+  };
+}
+
+export function buildUpdatedLedgerLine(
+  existing: TaxLedgerLine,
+  input: ManualLedgerInput,
+): ManualLedgerResult {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
+    return { ok: false, error: "Date is required" };
+  }
+  if (!input.description.trim()) {
+    return { ok: false, error: "Description is required" };
+  }
+  const amount = parseAmount(input.amount);
+  if (amount == null) {
+    return { ok: false, error: "Amount is required" };
+  }
+
+  const requestedKind = input.kind.trim() || existing.kind;
+  const kindLocked = isWizardLedgerKind(existing.kind);
+  if (kindLocked && requestedKind !== existing.kind) {
+    return { ok: false, error: WIZARD_LEDGER_KIND_COPY };
+  }
+  if (!kindLocked && !isManualLedgerKind(requestedKind) && requestedKind !== existing.kind) {
+    return { ok: false, error: "Kind is required" };
+  }
+  if (!isLedgerKind(requestedKind)) {
+    return { ok: false, error: "Kind is required" };
+  }
+
+  const reliefType = input.relief_type?.trim() ?? existing.relief_type ?? "";
+  if (requestedKind === "relief" && !reliefType) {
+    return { ok: false, error: "Relief type is required" };
+  }
+  const rawHead = input.expense_head?.trim() ?? "";
+  if (rawHead && !isExpenseHead(rawHead)) {
+    return { ok: false, error: "Unknown expense head" };
+  }
+  const expenseHead =
+    requestedKind === "capital_purchase" || rawHead === "capital_purchase"
+      ? "capital_purchase"
+      : requestedKind === "business_expense"
+        ? rawHead
+        : "";
+  const kind =
+    expenseHead === "capital_purchase" ? "capital_purchase" : requestedKind;
+  const statementDescription = (input.statement_description ?? existing.statement_description ?? "")
+    .trim()
+    .slice(0, 200);
+
+  return {
+    ok: true,
+    line: {
+      ...existing,
+      date: input.date,
+      description: input.description.trim(),
+      amount,
+      kind,
+      tax_treatment: taxTreatmentForKind(kind),
+      relief_type: kind === "relief" ? reliefType : null,
+      expense_head: expenseHead,
+      statement_description:
+        kind === "business_expense" || kind === "capital_purchase"
+          ? statementDescription
+          : "",
     },
   };
 }

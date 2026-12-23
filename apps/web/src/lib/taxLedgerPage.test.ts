@@ -3,8 +3,13 @@ import {
   LEDGER_PAGE_SIZES,
   LEDGER_YA,
   buildManualLedgerLine,
+  buildUpdatedLedgerLine,
   ledgerAttachmentForLine,
+  filterLedgerLines,
+  filterLedgerLinesByMonth,
   ledgerLinesForYa,
+  ledgerMonthRange,
+  summariseLedgerLines,
   ledgerPageForLineId,
   listIncomeImportDocuments,
   listSelfBilledExpenseImportDocuments,
@@ -328,6 +333,73 @@ describe("buildManualLedgerLine", () => {
   });
 });
 
+describe("buildUpdatedLedgerLine", () => {
+  const existing = {
+    id: "line-1",
+    ya: 2026,
+    date: "2026-06-10",
+    description: "Office supplies",
+    amount: 45.5,
+    kind: "business_expense" as const,
+    tax_treatment: "taxable" as const,
+    source: "manual" as const,
+    vault_file_id: "vault-1",
+    source_document_id: null,
+    expense_head: "",
+    statement_description: "",
+  };
+
+  it("keeps the line identity and updates editable fields", () => {
+    const result = buildUpdatedLedgerLine(existing, {
+      date: "2026-06-11",
+      description: "Laptop screens for customer repairs",
+      amount: "180",
+      kind: "business_expense",
+      expense_head: "purchases",
+      statement_description: "Repair parts purchased for customer laptops",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.line).toMatchObject({
+      id: "line-1",
+      source: "manual",
+      vault_file_id: "vault-1",
+      date: "2026-06-11",
+      description: "Laptop screens for customer repairs",
+      amount: 180,
+      kind: "business_expense",
+      expense_head: "purchases",
+      statement_description: "Repair parts purchased for customer laptops",
+    });
+  });
+
+  it("keeps a wizard-owned kind when editing amount and description", () => {
+    const result = buildUpdatedLedgerLine(
+      {
+        ...existing,
+        kind: "employment",
+        description: "EPF",
+        amount: 4000,
+        source: "manual",
+        vault_file_id: null,
+      },
+      {
+        date: "2026-12-31",
+        description: "EPF contribution",
+        amount: "4100",
+        kind: "employment",
+      },
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.line).toMatchObject({
+      kind: "employment",
+      description: "EPF contribution",
+      amount: 4100,
+    });
+  });
+});
+
 describe("taxTreatmentForKind", () => {
   it("maps relief and personal kinds", () => {
     expect(taxTreatmentForKind("relief")).toBe("relief");
@@ -384,5 +456,184 @@ describe("ledgerPageForLineId", () => {
 
   it("returns null when the line is missing", () => {
     expect(ledgerPageForLineId(lines, "missing", 10)).toBeNull();
+  });
+});
+
+describe("filterLedgerLines", () => {
+  const lines = [
+    {
+      id: "income-1",
+      kind: "business_income" as const,
+      expense_head: "",
+    },
+    {
+      id: "purchase-1",
+      kind: "business_expense" as const,
+      expense_head: "purchases",
+    },
+    {
+      id: "blank-expense",
+      kind: "business_expense" as const,
+      expense_head: "",
+    },
+    {
+      id: "capital-1",
+      kind: "capital_purchase" as const,
+      expense_head: "capital_purchase",
+    },
+    {
+      id: "relief-1",
+      kind: "relief" as const,
+      expense_head: "",
+    },
+  ];
+
+  it("returns every line when kind and category are all", () => {
+    expect(filterLedgerLines(lines, { kind: "all", category: "all" })).toEqual(
+      lines,
+    );
+  });
+
+  it("keeps only the selected kind", () => {
+    expect(
+      filterLedgerLines(lines, { kind: "business_expense", category: "all" }).map(
+        (line) => line.id,
+      ),
+    ).toEqual(["purchase-1", "blank-expense"]);
+  });
+
+  it("keeps only the selected expense category", () => {
+    expect(
+      filterLedgerLines(lines, { kind: "all", category: "purchases" }).map(
+        (line) => line.id,
+      ),
+    ).toEqual(["purchase-1"]);
+  });
+
+  it("keeps uncategorised expense-like lines", () => {
+    expect(
+      filterLedgerLines(lines, { kind: "all", category: "uncategorised" }).map(
+        (line) => line.id,
+      ),
+    ).toEqual(["blank-expense"]);
+  });
+
+  it("applies kind and category together", () => {
+    expect(
+      filterLedgerLines(lines, {
+        kind: "business_expense",
+        category: "purchases",
+      }).map((line) => line.id),
+    ).toEqual(["purchase-1"]);
+  });
+});
+
+describe("ledgerMonthRange", () => {
+  it("returns no range for the full year", () => {
+    expect(ledgerMonthRange("all", "2026-12-23")).toBeNull();
+  });
+
+  it("covers the current calendar month", () => {
+    expect(ledgerMonthRange("this_month", "2026-12-23")).toEqual({
+      start: "2026-12-01",
+      end: "2026-12-31",
+    });
+  });
+
+  it("covers the previous calendar month", () => {
+    expect(ledgerMonthRange("last_month", "2026-12-23")).toEqual({
+      start: "2026-11-01",
+      end: "2026-11-30",
+    });
+  });
+
+  it("covers the current month and the previous two months", () => {
+    expect(ledgerMonthRange("last_3_months", "2026-12-23")).toEqual({
+      start: "2026-10-01",
+      end: "2026-12-31",
+    });
+  });
+
+  it("covers the current month and the previous five months", () => {
+    expect(ledgerMonthRange("last_6_months", "2026-12-23")).toEqual({
+      start: "2026-07-01",
+      end: "2026-12-31",
+    });
+  });
+
+  it("rolls last month into the previous year from January", () => {
+    expect(ledgerMonthRange("last_month", "2026-01-15")).toEqual({
+      start: "2025-12-01",
+      end: "2025-12-31",
+    });
+  });
+});
+
+describe("filterLedgerLinesByMonth", () => {
+  const lines = [
+    { id: "nov", date: "2026-11-15" },
+    { id: "dec", date: "2026-12-17" },
+    { id: "jul", date: "2026-07-06" },
+  ];
+
+  it("keeps every line when the month filter is all", () => {
+    expect(
+      filterLedgerLinesByMonth(lines, "all", "2026-12-23").map((line) => line.id),
+    ).toEqual(["nov", "dec", "jul"]);
+  });
+
+  it("keeps only last month's lines", () => {
+    expect(
+      filterLedgerLinesByMonth(lines, "last_month", "2026-12-23").map(
+        (line) => line.id,
+      ),
+    ).toEqual(["nov"]);
+  });
+
+  it("keeps lines from the last 3 calendar months", () => {
+    expect(
+      filterLedgerLinesByMonth(lines, "last_3_months", "2026-12-23").map(
+        (line) => line.id,
+      ),
+    ).toEqual(["nov", "dec"]);
+  });
+});
+
+describe("summariseLedgerLines", () => {
+  it("totals income, expenses, capital purchases, reliefs, and other kinds", () => {
+    expect(
+      summariseLedgerLines([
+        { kind: "business_income", amount: 2800 },
+        { kind: "employment", amount: 1000 },
+        { kind: "business_expense", amount: 215.22 },
+        { kind: "business_expense", amount: 115 },
+        { kind: "capital_purchase", amount: 1500 },
+        { kind: "relief", amount: 4000 },
+        { kind: "personal", amount: 50 },
+        { kind: "drawing", amount: 200 },
+      ]),
+    ).toEqual({
+      income: 3800,
+      expenses: 330.22,
+      capitalPurchases: 1500,
+      reliefs: 4000,
+      personal: 50,
+      drawings: 200,
+      other: 0,
+      lineCount: 8,
+    });
+  });
+
+  it("returns zeros for an empty list", () => {
+    expect(summariseLedgerLines([])).toEqual({
+      income: 0,
+      expenses: 0,
+      capitalPurchases: 0,
+      reliefs: 0,
+      personal: 0,
+      drawings: 0,
+      other: 0,
+      lineCount: 0,
+    });
   });
 });
