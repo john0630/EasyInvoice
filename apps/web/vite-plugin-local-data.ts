@@ -8,6 +8,13 @@ import {
   normalizeSnapshot,
   type LocalDataSnapshot,
 } from "./src/lib/localDataTypes";
+import {
+  countLocalAttachmentFiles,
+  packLocalDataBackup,
+  restoreLocalDataBackup,
+} from "./localBackupFiles";
+
+const LOCAL_BACKUP_MAX_BYTES = 512 * 1024 * 1024;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, "../../data");
@@ -167,6 +174,33 @@ function readRequestBuffer(req: Connect.IncomingMessage): Promise<Buffer> {
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
     req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+
+function readRequestBufferLimited(
+  req: Connect.IncomingMessage,
+  maxBytes: number,
+): Promise<Buffer | { tooLarge: true }> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    let tooLarge = false;
+    req.on("data", (chunk: Buffer) => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        tooLarge = true;
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (tooLarge) {
+        resolve({ tooLarge: true });
+        return;
+      }
+      resolve(Buffer.concat(chunks));
+    });
     req.on("error", reject);
   });
 }
@@ -555,6 +589,80 @@ function sendJson(
   res.end(JSON.stringify(body));
 }
 
+function localBackupMiddleware(): Connect.NextHandleFunction {
+  return async (req, res, next) => {
+    const url = req.url?.split("?")[0] ?? "";
+    if (
+      url !== "/api/local-backup" &&
+      url !== "/api/local-restore" &&
+      url !== "/api/local-backup-summary"
+    ) {
+      next();
+      return;
+    }
+
+    try {
+      if (url === "/api/local-backup-summary") {
+        if (req.method !== "GET") {
+          res.statusCode = 405;
+          res.setHeader("Allow", "GET");
+          res.end("Method Not Allowed");
+          return;
+        }
+        sendJson(res, 200, {
+          attachmentCount: countLocalAttachmentFiles(DATA_DIR),
+        });
+        return;
+      }
+
+      if (url === "/api/local-backup") {
+        if (req.method !== "GET") {
+          res.statusCode = 405;
+          res.setHeader("Allow", "GET");
+          res.end("Method Not Allowed");
+          return;
+        }
+        const packed = await packLocalDataBackup(DATA_DIR);
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "application/zip");
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename="${packed.filename}"`,
+        );
+        res.end(packed.buffer);
+        return;
+      }
+
+      if (req.method !== "POST") {
+        res.statusCode = 405;
+        res.setHeader("Allow", "POST");
+        res.end("Method Not Allowed");
+        return;
+      }
+
+      const body = await readRequestBufferLimited(req, LOCAL_BACKUP_MAX_BYTES);
+      if ("tooLarge" in body) {
+        sendJson(res, 413, { error: "Backup zip must be 512 MB or smaller" });
+        return;
+      }
+      if (body.length === 0) {
+        sendJson(res, 400, { error: "Not an EasyInvoice backup" });
+        return;
+      }
+      await restoreLocalDataBackup(DATA_DIR, body);
+      sendJson(res, 200, { ok: true });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      const status = /EasyInvoice backup|unsafe path|PDF, JPG, PNG, or WEBP|invalid|valid local snapshot/i.test(
+        message,
+      )
+        ? 400
+        : 500;
+      sendJson(res, status, { error: message });
+    }
+  };
+}
+
 function localDataMiddleware(): Connect.NextHandleFunction {
   return async (req, res, next) => {
     const url = req.url?.split("?")[0];
@@ -609,6 +717,7 @@ export function localDataPlugin(): Plugin {
       ensureDataDir();
       fs.mkdirSync(TAX_UPLOAD_ROOT, { recursive: true });
       server.middlewares.use(localDataMiddleware());
+      server.middlewares.use(localBackupMiddleware());
       server.middlewares.use(taxUploadsMiddleware());
     },
   };

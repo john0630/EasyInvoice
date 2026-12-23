@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { formatAmount, hasNotesContent } from "@easy-invoice/shared";
@@ -10,6 +10,18 @@ import { useOrganization } from "@/hooks/useOrganization";
 import { useLocalCatalog } from "@/hooks/useLocalCatalog";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import { CURRENCIES, DEFAULT_CURRENCY } from "@/lib/localSettings";
+import { isFileBackendActive } from "@/lib/localDataSync";
+import {
+  downloadLocalBackup,
+  inspectBackupZipCounts,
+  loadCurrentBackupCounts,
+  restoreLocalBackup,
+} from "@/lib/localBackup";
+import {
+  compareLocalBackupCounts,
+  type LocalBackupCountComparison,
+  type LocalBackupCounts,
+} from "@/lib/localBackupCounts";
 import type { OrganizationSettings } from "@/lib/supabase";
 
 export function SettingsPage() {
@@ -20,7 +32,16 @@ export function SettingsPage() {
 
   const [form, setForm] = useState<Partial<OrganizationSettings>>({});
   const [saving, setSaving] = useState(false);
-  const [tab, setTab] = useState<"general" | "businesses" | "contacts">("general");
+  const [tab, setTab] = useState<"general" | "businesses" | "contacts" | "backup">(
+    "general",
+  );
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [restoreFile, setRestoreFile] = useState<File | null>(null);
+  const [restoreDragOver, setRestoreDragOver] = useState(false);
+  const restoreInputRef = useRef<HTMLInputElement>(null);
+  const [currentCounts, setCurrentCounts] = useState<LocalBackupCounts | null>(null);
+  const [backupCounts, setBackupCounts] = useState<LocalBackupCounts | null>(null);
+  const [inspectingBackup, setInspectingBackup] = useState(false);
   const [editingLineItemId, setEditingLineItemId] = useState<string | null>(null);
   const [lineItemDraft, setLineItemDraft] = useState<SavedLineItemPreset | null>(null);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
@@ -29,6 +50,23 @@ export function SettingsPage() {
   useEffect(() => {
     if (settings) setForm(settings);
   }, [settings]);
+
+  useEffect(() => {
+    if (!localMode || tab !== "backup") return;
+    let cancelled = false;
+    void loadCurrentBackupCounts()
+      .then((counts) => {
+        if (!cancelled) setCurrentCounts(counts);
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          toast.error(e instanceof Error ? e.message : "Could not count current data");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [localMode, tab]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -40,6 +78,86 @@ export function SettingsPage() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleDownloadBackup = async () => {
+    setBackupBusy(true);
+    try {
+      const result = await downloadLocalBackup("backup");
+      toast.success(
+        result.jsonOnly
+          ? "JSON backup downloaded. Attachments were not included."
+          : "Backup downloaded",
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Backup failed");
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const chooseRestoreFile = async (file: File | undefined) => {
+    if (!file) return;
+    const isZip =
+      file.name.toLowerCase().endsWith(".zip") ||
+      file.type === "application/zip" ||
+      file.type === "application/x-zip-compressed";
+    if (!isZip) {
+      toast.error("Choose an EasyInvoice backup zip");
+      return;
+    }
+    setInspectingBackup(true);
+    try {
+      const counts = await inspectBackupZipCounts(file);
+      setRestoreFile(file);
+      setBackupCounts(counts);
+    } catch (e) {
+      setRestoreFile(null);
+      setBackupCounts(null);
+      toast.error(e instanceof Error ? e.message : "Could not read backup zip");
+    } finally {
+      setInspectingBackup(false);
+    }
+  };
+
+  const handleRestoreBackup = async () => {
+    if (!restoreFile) {
+      toast.error("Choose a backup zip first");
+      return;
+    }
+    const confirmed = confirm(
+      "Restore will replace all current local data. A safety backup will download first. Continue?",
+    );
+    if (!confirmed) return;
+    setBackupBusy(true);
+    try {
+      const result = await restoreLocalBackup(restoreFile);
+      if (result.attachmentsSkipped) {
+        toast.success(
+          "JSON restored. Attachments need the local file API, so they were not written.",
+        );
+      } else {
+        toast.success("Backup restored");
+      }
+      window.location.reload();
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Restore failed";
+      toast.error(
+        `${message}. If a safety backup downloaded, you can restore that zip.`,
+      );
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const countComparison: LocalBackupCountComparison | null =
+    currentCounts && backupCounts
+      ? compareLocalBackupCounts(currentCounts, backupCounts)
+      : null;
+
+  const formatDelta = (delta: number) => {
+    if (delta > 0) return `+${delta}`;
+    return String(delta);
   };
 
   const handleLogo = async (file: File) => {
@@ -136,6 +254,7 @@ export function SettingsPage() {
         { key: "general" as const, label: "Defaults" },
         { key: "businesses" as const, label: "Businesses" },
         { key: "contacts" as const, label: "Saved catalog" },
+        { key: "backup" as const, label: "Backup" },
       ]
     : [{ key: "general" as const, label: "Business" }];
 
@@ -673,6 +792,242 @@ export function SettingsPage() {
               )}
             </div>
           ))}
+        </div>
+      )}
+
+      {localMode && tab === "backup" && (
+        <div className="space-y-4">
+          {!isFileBackendActive() && (
+            <p className="text-xs text-slate-500 leading-relaxed bg-white rounded-xl border border-slate-200 px-4 py-3">
+              The local file API is unavailable, so backup and restore cover
+              JSON records only. Vault attachments need the local file API
+              from pnpm dev.
+            </p>
+          )}
+
+          <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+            <div className="space-y-2">
+              <h2 className="text-sm font-semibold text-slate-700">
+                Current data
+              </h2>
+              <p className="text-sm text-slate-500 leading-relaxed">
+                Record counts on this machine right now.
+              </p>
+            </div>
+            {currentCounts ? (
+              <div className="overflow-hidden rounded-lg border border-slate-200">
+                <table className="w-full text-sm">
+                  <thead className="bg-slate-50 text-slate-500">
+                    <tr>
+                      <th className="text-left font-medium px-3 py-2">Module</th>
+                      <th className="text-right font-medium px-3 py-2">Records</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {currentCounts.modules.map((row) => (
+                      <tr key={row.key} className="border-t border-slate-100">
+                        <td
+                          className={`px-3 py-2 ${
+                            row.indent
+                              ? "pl-7 text-slate-500"
+                              : "text-slate-700"
+                          }`}
+                        >
+                          {row.label}
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums text-slate-800">
+                          {row.count}
+                        </td>
+                      </tr>
+                    ))}
+                    <tr className="border-t border-slate-200 bg-slate-50 font-semibold">
+                      <td className="px-3 py-2 text-slate-800">Total records</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-slate-900">
+                        {currentCounts.total}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="text-sm text-slate-500">Counting current records…</p>
+            )}
+          </div>
+
+          <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+            <div className="space-y-2">
+              <h2 className="text-sm font-semibold text-slate-700">Backup</h2>
+              <p className="text-sm text-slate-500 leading-relaxed">
+                Download a zip of local records and attachments for disaster
+                recovery. Keep that file somewhere safe.
+              </p>
+            </div>
+            <button
+              onClick={handleDownloadBackup}
+              disabled={backupBusy}
+              className="w-full bg-brand text-white py-2.5 rounded-lg font-medium hover:bg-brand-dark disabled:opacity-50"
+            >
+              {backupBusy ? "Working…" : "Download backup"}
+            </button>
+          </div>
+
+          <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+            <div className="space-y-2">
+              <h2 className="text-sm font-semibold text-slate-700">Restore</h2>
+              <p className="text-sm text-slate-500 leading-relaxed">
+                Choose a previously downloaded EasyInvoice backup zip. Restore
+                replaces the current local workspace. A safety backup of the
+                current data downloads first so you can undo a bad restore.
+              </p>
+            </div>
+
+            <input
+              ref={restoreInputRef}
+              type="file"
+              accept=".zip,application/zip,application/x-zip-compressed"
+              disabled={backupBusy || inspectingBackup}
+              className="hidden"
+              onChange={(e) => {
+                void chooseRestoreFile(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                if (!backupBusy && !inspectingBackup) setRestoreDragOver(true);
+              }}
+              onDragLeave={() => setRestoreDragOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setRestoreDragOver(false);
+                if (!backupBusy && !inspectingBackup) {
+                  void chooseRestoreFile(e.dataTransfer.files?.[0]);
+                }
+              }}
+              className={`rounded-xl border-2 border-dashed px-4 py-6 text-center transition-colors ${
+                restoreDragOver
+                  ? "border-brand bg-brand/5"
+                  : "border-slate-200 bg-slate-50"
+              }`}
+            >
+              <p className="text-sm font-medium text-slate-700">
+                {restoreFile
+                  ? restoreFile.name
+                  : "Drop a backup zip here"}
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                {inspectingBackup
+                  ? "Reading backup counts…"
+                  : restoreFile
+                    ? `${Math.max(1, Math.round(restoreFile.size / 1024))} KB selected`
+                    : "or choose a file from this computer"}
+              </p>
+              <button
+                type="button"
+                disabled={backupBusy || inspectingBackup}
+                onClick={() => restoreInputRef.current?.click()}
+                className="mt-4 px-4 py-2 rounded-lg border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                {restoreFile ? "Choose a different zip" : "Choose backup zip"}
+              </button>
+            </div>
+
+            {countComparison && (
+              <div className="space-y-2">
+                <h3 className="text-sm font-semibold text-slate-700">
+                  Backup zip counts
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Highlighted rows are modules whose backup counts differ from
+                  the current data.
+                </p>
+                <div className="overflow-hidden rounded-lg border border-slate-200">
+                  <table className="w-full text-sm">
+                    <thead className="bg-slate-50 text-slate-500">
+                      <tr>
+                        <th className="text-left font-medium px-3 py-2">Module</th>
+                        <th className="text-right font-medium px-3 py-2">Current</th>
+                        <th className="text-right font-medium px-3 py-2">Backup</th>
+                        <th className="text-right font-medium px-3 py-2">Change</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {countComparison.modules.map((row) => (
+                        <tr
+                          key={row.key}
+                          className={`border-t border-slate-100 ${
+                            row.changed ? "bg-amber-50" : ""
+                          }`}
+                        >
+                          <td
+                            className={`px-3 py-2 ${
+                              row.indent
+                                ? "pl-7 text-slate-500"
+                                : "text-slate-700"
+                            }`}
+                          >
+                            {row.label}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums">
+                            {row.current}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums font-medium">
+                            {row.backup}
+                          </td>
+                          <td
+                            className={`px-3 py-2 text-right tabular-nums ${
+                              row.changed
+                                ? "font-semibold text-amber-800"
+                                : "text-slate-400"
+                            }`}
+                          >
+                            {row.changed ? formatDelta(row.delta) : "—"}
+                          </td>
+                        </tr>
+                      ))}
+                      <tr
+                        className={`border-t border-slate-200 font-semibold ${
+                          countComparison.totalChanged
+                            ? "bg-amber-50"
+                            : "bg-slate-50"
+                        }`}
+                      >
+                        <td className="px-3 py-2 text-slate-800">Total records</td>
+                        <td className="px-3 py-2 text-right tabular-nums">
+                          {countComparison.currentTotal}
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums">
+                          {countComparison.backupTotal}
+                        </td>
+                        <td
+                          className={`px-3 py-2 text-right tabular-nums ${
+                            countComparison.totalChanged
+                              ? "text-amber-800"
+                              : "text-slate-500"
+                          }`}
+                        >
+                          {countComparison.totalChanged
+                            ? formatDelta(countComparison.totalDelta)
+                            : "—"}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => void handleRestoreBackup()}
+              disabled={backupBusy || inspectingBackup || !restoreFile}
+              className="w-full bg-slate-800 text-white py-2.5 rounded-lg font-medium hover:bg-slate-900 disabled:opacity-50"
+            >
+              {backupBusy ? "Working…" : "Restore backup"}
+            </button>
+          </div>
         </div>
       )}
 

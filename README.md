@@ -62,6 +62,7 @@ Works immediately without a backend. With `pnpm dev`, records persist under `dat
 - Saved **buyers** — pick from history or enter new
 - Saved **line item descriptions** — autocomplete with price and tax
 - Documents, settings, catalog, and tax records persist as JSON files
+- **Settings → Backup** downloads a zip of local records and vault attachments, and can restore that zip after a disaster
 - If the local file API is unavailable, JSON falls back to `localStorage`
 
 Local tax JSON files:
@@ -200,6 +201,7 @@ Self-billed invoices are created from **Self-billed**. The editor has an optiona
 | Manage businesses | **Settings → Businesses** |
 | Manage buyers & line items | **Settings → Buyers & Items** |
 | Set currency, prefixes, counters | **Settings → Defaults** |
+| Backup or restore local data | **Settings → Backup** |
 | Taxpayer profile | **Settings → Taxpayer profile** |
 
 ### Document numbering
@@ -282,7 +284,7 @@ MYR (default), USD, SGD, EUR, GBP, AUD, CAD, CNY, JPY, THB, IDR
 
 ## Privacy
 
-- **Local mode:** Data stays on this machine. `pnpm dev` writes JSON under `data/` and vault files under `data/tax-uploads/`. If the local file API is unavailable, JSON falls back to the browser; clearing site data then removes those records.
+- **Local mode:** Data stays on this machine. `pnpm dev` writes JSON under `data/` and vault files under `data/tax-uploads/`. Use **Settings → Backup** to download a zip of those files and to restore from that zip. If the local file API is unavailable, JSON falls back to the browser; clearing site data then removes those records.
 - **Cloud mode:** Documents and tax records are stored in your Supabase project under organization-scoped Row Level Security. Vault files go to the private `tax-uploads` bucket.
 
 ---
