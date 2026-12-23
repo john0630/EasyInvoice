@@ -4,8 +4,6 @@ EasyInvoice is a Malaysia-focused workspace for resident individual tax records 
 
 Inspired by [Invoice Home](https://invoicehome.com/) with a focused scope: three document types, professional templates, optional cloud storage via Supabase, and a YA 2026 tax file for Form BE or Form B.
 
-![EasyInvoice](apps/web/public/favicon.svg)
-
 ## Features
 
 ### Tax dashboard and filing pack
