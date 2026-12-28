@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import type { StatementResult } from "@easy-invoice/tax";
 import { AssetAssistant } from "@/components/tax/AssetAssistant";
 import { WizardField, WizardHelp, wizardInputClass } from "@/components/tax/TaxWizardUi";
+import { VehicleGuideExample } from "@/components/tax/VehicleGuideExample";
 import { formatRm } from "@/lib/taxDashboard";
 import {
   booksBalanceHint,
@@ -282,6 +283,7 @@ export function TaxBusinessBooksGuide({
         <Link to="/tax/assets" className="inline-block text-sm font-medium text-brand">
           Open the asset register
         </Link>
+        <VehicleGuideExample />
       </section>
 
       {assistantOpen ? (
