@@ -134,7 +134,9 @@ const RELIEF_PROMPTS: Record<string, string> = {
 };
 
 export function formatRm(amount: number): string {
-  const formatted = Math.abs(amount).toLocaleString("en-MY", {
+  const cents = Math.round(Math.abs(amount) * 100);
+  const formatted = (cents / 100).toLocaleString("en-MY", {
+    minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
     maximumFractionDigits: 2,
   });
   return amount < 0 ? `-RM${formatted}` : `RM${formatted}`;

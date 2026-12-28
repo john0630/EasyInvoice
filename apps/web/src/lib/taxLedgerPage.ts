@@ -78,6 +78,21 @@ export const LEDGER_KINDS: TaxLedgerKind[] = [
   "hp_instalment",
 ];
 
+export const LEDGER_KIND_LABELS: Record<TaxLedgerKind, string> = {
+  employment: "Employment",
+  business_income: "Business income",
+  business_expense: "Business expense",
+  other_income: "Other income",
+  relief: "Relief",
+  personal: "Personal",
+  donation: "Donation",
+  zakat: "Zakat",
+  pcb: "PCB",
+  capital_purchase: "Capital purchase",
+  drawing: "Drawing",
+  hp_instalment: "Financing instalment",
+};
+
 export const MANUAL_LEDGER_KINDS: TaxLedgerKind[] = [
   "business_income",
   "business_expense",

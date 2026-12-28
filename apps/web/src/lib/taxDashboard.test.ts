@@ -52,6 +52,12 @@ describe("formatRm", () => {
   it("puts the minus sign before RM for negative amounts", () => {
     expect(formatRm(-54500)).toBe("-RM54,500");
   });
+
+  it("shows two decimals for amounts with sen", () => {
+    expect(formatRm(9333.5)).toBe("RM9,333.50");
+    expect(formatRm(-2728.68)).toBe("-RM2,728.68");
+    expect(formatRm(0.1 + 0.2)).toBe("RM0.30");
+  });
 });
 
 describe("lifestyleReliefPrompt", () => {

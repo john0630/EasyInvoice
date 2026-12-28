@@ -193,7 +193,7 @@ export function TaxSummaryCard({
   const refund = result.tax_refund > 0;
 
   return (
-    <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-4">
+    <section className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold text-slate-700">
@@ -217,7 +217,7 @@ export function TaxSummaryCard({
       {summary.isEstimate ? (
         <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
           The YA file is not complete yet, so these figures may change. Finish
-          the pack checklist below to confirm them.
+          the items still to do to confirm them.
         </p>
       ) : null}
 
@@ -359,7 +359,7 @@ export function TaxRateSimulator({ summary }: { summary: TaxSummary }) {
     hints.higher.chargeable_income === YA2026_REBATE_CHARGEABLE_LIMIT;
 
   return (
-    <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-4">
+    <section className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4">
       <div>
         <h2 className="text-sm font-semibold text-slate-700">
           Tax rate simulator

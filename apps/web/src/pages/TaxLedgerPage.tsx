@@ -58,6 +58,7 @@ import {
   summariseLedgerLines,
   listIncomeImportDocuments,
   listSelfBilledExpenseImportDocuments,
+  LEDGER_KIND_LABELS as KIND_LABELS_LEDGER,
   type ImportListDocument,
   type ManualLedgerInput,
   type SelfBilledExpenseImportInvoice,
@@ -83,7 +84,6 @@ import { saveManualLedgerLineWithAttachment } from "@/lib/taxManualLedgerSave";
 import {
   loadTaxState,
   saveLedgerLine,
-  type TaxLedgerKind,
   type TaxLedgerLine,
   type TaxVaultFile,
 } from "@/lib/taxStorage";
@@ -92,21 +92,6 @@ import type { DbDocument } from "@/lib/supabase";
 
 const inputClass =
   "w-full px-3 py-2 rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-brand/30 text-sm";
-
-const KIND_LABELS_LEDGER: Record<TaxLedgerKind, string> = {
-  employment: "Employment",
-  business_income: "Business income",
-  business_expense: "Business expense",
-  other_income: "Other income",
-  relief: "Relief",
-  personal: "Personal",
-  donation: "Donation",
-  zakat: "Zakat",
-  pcb: "PCB",
-  capital_purchase: "Capital purchase",
-  drawing: "Drawing",
-  hp_instalment: "Financing instalment",
-};
 
 const EMPTY_FORM: ManualLedgerInput = {
   date: "",
