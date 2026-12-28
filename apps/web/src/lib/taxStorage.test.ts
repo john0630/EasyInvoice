@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BROWSER_KEYS } from "./localDataTypes";
 import { importDocumentAsBusinessIncome } from "./taxImport";
 import {
+  deleteTaxAsset,
+  deleteUsageProfile,
   loadTaxState,
+  saveTaxAsset,
+  saveUsageProfile,
   saveLedgerLine,
   saveTaxProfile,
   saveTaxYear,
@@ -90,6 +94,83 @@ describe("taxStorage", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("saves, reloads, and deletes assets and usage profiles", async () => {
+    await saveTaxAsset({
+      id: "car",
+      name: "Honda City",
+      asset_class: "motor_vehicle",
+      acquired_on: "2026-03-01",
+      cost: 120000,
+      ownership: "own_name",
+      paid_from: "personal",
+      vehicle: { commercial_licensed: false, condition: "new", registration_no: "VKM1" },
+      financing: {
+        type: "hire_purchase",
+        deposit: 12000,
+        amount_financed: 108000,
+        total_interest: 9600,
+        instalments: 48,
+        first_instalment_on: "2026-04-01",
+        interest_method: "straight_line",
+        actual_interest_by_ya: [],
+      },
+      small_value_claim: false,
+      depreciation: { method: "straight_line", useful_life_years: 5 },
+      opening_position: null,
+      disposal: null,
+      notes: "",
+    });
+    await saveUsageProfile({
+      id: "car-use",
+      name: "Honda City",
+      kind: "vehicle",
+      asset_id: "car",
+      years: [
+        {
+          ya: 2026,
+          method: "odometer",
+          business_pct: 70,
+          odometer_start: 10000,
+          odometer_end: 30000,
+          business_km: 14000,
+          basis_note: "",
+          vault_file_id: null,
+        },
+      ],
+    });
+    await saveLedgerLine({
+      id: "petrol",
+      ya: 2026,
+      date: "2026-05-01",
+      description: "Petrol",
+      amount: 300,
+      kind: "business_expense",
+      tax_treatment: "taxable",
+      source: "manual",
+      usage_profile_id: "car-use",
+      non_deductible_reason: null,
+    });
+
+    const state = loadTaxState();
+    expect(state.assets[0]).toMatchObject({ id: "car", financing: { amount_financed: 108000 } });
+    expect(state.usageProfiles[0].years[0]).toMatchObject({ method: "odometer", business_km: 14000 });
+    expect(state.ledger[0].usage_profile_id).toBe("car-use");
+    expect(JSON.parse(localStorage.getItem(BROWSER_KEYS.taxAssets) ?? "[]")).toHaveLength(1);
+
+    await deleteTaxAsset("car");
+    await deleteUsageProfile("car-use");
+    expect(loadTaxState().assets).toEqual([]);
+    expect(loadTaxState().usageProfiles).toEqual([]);
+  });
+
+  it("reads a pre-register year file's capital allowance as the manual override", () => {
+    localStorage.setItem(
+      BROWSER_KEYS.taxYears,
+      JSON.stringify([{ ...sampleYear({ form: "B", status: "draft" }), capital_allowance: 2500, capital_allowance_manual_override: undefined }]),
+    );
+    expect(loadTaxState().years[0].capital_allowance_manual_override).toBe(2500);
   });
 
   it("loads empty tax state when keys are missing", () => {

@@ -85,7 +85,12 @@ export function Layout() {
     { to: "/tax/wizard", label: "Tax" },
     { to: "/tax/vault", label: "Vault" },
     { to: "/tax/ledger", label: "Ledger" },
-    ...(showStatements ? [{ to: "/tax/statements", label: "Statements" }] : []),
+    ...(showStatements
+      ? [
+          { to: "/tax/assets", label: "Assets" },
+          { to: "/tax/statements", label: "Statements" },
+        ]
+      : []),
     { to: "/documents", label: "Documents" },
     { to: "/self-billed", label: "Self-billed" },
     { to: "/settings", label: "Settings" },

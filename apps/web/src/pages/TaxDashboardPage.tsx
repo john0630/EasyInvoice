@@ -21,6 +21,7 @@ const SHORTCUTS = [
   { to: "/tax/wizard", label: "Continue wizard", hint: "Update figures" },
   { to: "/tax/ledger", label: "Ledger", hint: "Income and expenses" },
   { to: "/tax/vault", label: "Vault", hint: "Receipts and evidence" },
+  { to: "/tax/assets", label: "Assets", hint: "Car, laptop, equipment" },
   { to: "/tax/statements", label: "Statements", hint: "Form B books" },
   { to: "/tax/pack", label: "MyTax pack", hint: "Figures to copy" },
 ] as const;
@@ -509,9 +510,11 @@ export function TaxDashboardPage() {
 
       <section>
         <h2 className="mb-3 text-base font-semibold text-slate-900">Go to</h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {SHORTCUTS.filter(
-            (item) => item.to !== "/tax/statements" || model.showStatementsNav,
+            (item) =>
+              (item.to !== "/tax/statements" && item.to !== "/tax/assets") ||
+              model.showStatementsNav,
           ).map((item) => (
             <Link
               key={item.to}

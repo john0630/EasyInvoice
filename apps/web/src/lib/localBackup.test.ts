@@ -93,6 +93,8 @@ describe("browser backup zip", () => {
     snapshot.activeBusinessId = "biz-1";
     snapshot.meta.activeBusinessId = "biz-1";
     snapshot.taxProfile = { full_name: "Amina" };
+    snapshot.taxAssets = [{ id: "car", name: "Honda City" }];
+    snapshot.taxUsageProfiles = [{ id: "car-use", asset_id: "car" }];
     applySnapshotToBrowserStorage(
       snapshot,
       (key, value) => {
@@ -113,6 +115,9 @@ describe("browser backup zip", () => {
     expect(zip.file("data/documents.json")).toBeTruthy();
     expect(zip.file("data/tax-profile.json")).toBeTruthy();
     expect(zip.file("data/tax-uploads/2026/supporting/receipt.pdf")).toBeNull();
+    const parsed = await readBackupZip(bytes);
+    expect(parsed.snapshot.taxAssets).toEqual([{ id: "car", name: "Honda City" }]);
+    expect(parsed.snapshot.taxUsageProfiles).toEqual([{ id: "car-use", asset_id: "car" }]);
 
     const manifest = parseLocalBackupManifest(
       await zip.file("manifest.json")!.async("string"),

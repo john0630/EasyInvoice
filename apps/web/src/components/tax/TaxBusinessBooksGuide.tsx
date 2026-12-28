@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import type { StatementResult } from "@easy-invoice/tax";
+import { AssetAssistant } from "@/components/tax/AssetAssistant";
 import { WizardField, WizardHelp, wizardInputClass } from "@/components/tax/TaxWizardUi";
 import { formatRm } from "@/lib/taxDashboard";
 import {
@@ -8,7 +10,7 @@ import {
 } from "@/lib/taxBusinessBooksGuide";
 import type { BusinessYear } from "@/lib/taxBusinessYear";
 import { parseAmount } from "@/lib/taxProfileDefaults";
-import type { TaxBooks } from "@/lib/taxStorage";
+import type { TaxBooks, TaxState } from "@/lib/taxStorage";
 
 const BOOK_FIELDS: {
   key: keyof Omit<TaxBooks, "ya">;
@@ -63,6 +65,7 @@ const BOOK_FIELDS: {
 export function TaxBusinessBooksGuide({
   firstYear,
   books,
+  taxState,
   businessYear,
   manualCapitalAllowance,
   wizardCapitalPurchases,
@@ -77,6 +80,7 @@ export function TaxBusinessBooksGuide({
   onFirstYear,
   onBooks,
   onManualCapitalAllowance,
+  onAssetsChanged,
   onWizardCapitalPurchases,
   onWizardDrawings,
   onZeroBusiness,
@@ -85,6 +89,7 @@ export function TaxBusinessBooksGuide({
 }: {
   firstYear: boolean;
   books: TaxBooks;
+  taxState: TaxState;
   businessYear: BusinessYear;
   manualCapitalAllowance: number;
   wizardCapitalPurchases: number;
@@ -99,6 +104,7 @@ export function TaxBusinessBooksGuide({
   onFirstYear: (value: boolean) => void;
   onBooks: (patch: Partial<TaxBooks>) => void;
   onManualCapitalAllowance: (value: number) => void;
+  onAssetsChanged: () => void;
   onWizardCapitalPurchases: (value: number) => void;
   onWizardDrawings: (value: number) => void;
   onZeroBusiness: (value: boolean) => void;
@@ -106,6 +112,7 @@ export function TaxBusinessBooksGuide({
   onClearOpenings: () => void;
 }) {
   const suggested = suggestedOpeningCapital(books);
+  const [assistantOpen, setAssistantOpen] = useState(false);
 
   return (
     <div className="space-y-5">
@@ -233,23 +240,81 @@ export function TaxBusinessBooksGuide({
         </div>
       </section>
 
+      <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-800">
+              Car, laptop, phone, and equipment
+            </h3>
+            <p className="mt-1 text-xs leading-5 text-slate-500">
+              Anything used in the business for more than a year, even if it is
+              also used privately or still on hire purchase. Each one is
+              claimed through capital allowance, not as an expense.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAssistantOpen(true)}
+            className="rounded-lg border border-brand px-3 py-1.5 text-sm font-semibold text-brand"
+          >
+            Add an asset
+          </button>
+        </div>
+        {businessYear.assets.rows.length > 0 ? (
+          <ul className="divide-y divide-slate-100 text-sm">
+            {businessYear.assets.rows.map((row) => (
+              <li key={row.asset.id} className="flex flex-wrap justify-between gap-2 py-2">
+                <span>
+                  {row.asset.name}
+                  <span className="ml-2 text-xs text-slate-500">
+                    {row.business_pct < 100 ? `${row.business_pct}% business` : "business only"}
+                  </span>
+                </span>
+                <span className="tabular-nums text-slate-700">
+                  Capital allowance {formatRm(row.capital_allowance?.claimable ?? 0)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-slate-500">No assets in the register yet.</p>
+        )}
+        <Link to="/tax/assets" className="inline-block text-sm font-medium text-brand">
+          Open the asset register
+        </Link>
+      </section>
+
+      {assistantOpen ? (
+        <AssetAssistant
+          ya={businessYear.assets.ya}
+          state={taxState}
+          onClose={() => setAssistantOpen(false)}
+          onSaved={() => {
+            setAssistantOpen(false);
+            onAssetsChanged();
+          }}
+        />
+      ) : null}
+
       <section className="grid gap-4 sm:grid-cols-2">
-        <WizardField
-          label="Equipment bought this year (MYR)"
-          hint="Laptops, machines, furniture. This is not a normal expense. It becomes a business asset."
-          optional
-        >
-          <input
-            type="number"
-            min={0}
-            step={0.01}
-            className={wizardInputClass}
-            value={wizardCapitalPurchases || ""}
-            onChange={(e) =>
-              onWizardCapitalPurchases(parseAmount(e.target.value))
-            }
-          />
-        </WizardField>
+        {wizardCapitalPurchases > 0 ? (
+          <WizardField
+            label="Equipment total entered earlier (MYR)"
+            hint="This single total is not in the asset register, so it earns no capital allowance. Add each item with 'Add an asset' instead, then clear this to 0."
+            optional
+          >
+            <input
+              type="number"
+              min={0}
+              step={0.01}
+              className={wizardInputClass}
+              value={wizardCapitalPurchases || ""}
+              onChange={(e) =>
+                onWizardCapitalPurchases(parseAmount(e.target.value))
+              }
+            />
+          </WizardField>
+        ) : null}
         <WizardField
           label="Money taken for personal use (MYR)"
           hint="Cash you withdrew for yourself. Also called drawings. This is not a business expense."

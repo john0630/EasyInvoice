@@ -14,6 +14,7 @@ import { TaxWizardPage } from "@/pages/TaxWizardPage";
 import { TaxVaultPage } from "@/pages/TaxVaultPage";
 import { TaxLedgerPage } from "@/pages/TaxLedgerPage";
 import { TaxStatementsPage } from "@/pages/TaxStatementsPage";
+import { TaxAssetsPage } from "@/pages/TaxAssetsPage";
 import { TaxPackPage } from "@/pages/TaxPackPage";
 import { isSupabaseConfigured } from "@/lib/supabase";
 
@@ -34,6 +35,7 @@ export default function App() {
           <Route path="/tax/vault" element={<TaxVaultPage />} />
           <Route path="/tax/ledger" element={<TaxLedgerPage />} />
           <Route path="/tax/statements" element={<TaxStatementsPage />} />
+          <Route path="/tax/assets" element={<TaxAssetsPage />} />
           <Route path="/tax/pack" element={<TaxPackPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/team" element={<TeamPage />} />

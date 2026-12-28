@@ -152,6 +152,7 @@ export function TaxWizardPage() {
   const [showIntro, setShowIntro] = useState(() => !introDismissed());
   const [firstYearBusiness, setFirstYearBusiness] = useState(false);
   const [housingSpaDate, setHousingSpaDate] = useState("");
+  const [, setAssetsVersion] = useState(0);
 
   useEffect(() => {
     setDraft(loadDraft());
@@ -931,7 +932,9 @@ export function TaxWizardPage() {
                   <TaxBusinessBooksGuide
                     firstYear={firstYearBusiness}
                     books={draft.books}
+                    taxState={state}
                     businessYear={businessYear}
+                    onAssetsChanged={() => setAssetsVersion((value) => value + 1)}
                     manualCapitalAllowance={draft.year.capital_allowance_manual_override ?? 0}
                     wizardCapitalPurchases={draft.capitalPurchases}
                     wizardDrawings={draft.drawings}
