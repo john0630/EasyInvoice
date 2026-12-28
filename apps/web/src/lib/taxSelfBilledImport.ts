@@ -2,7 +2,12 @@ import { calculateSelfBilledTotals } from "@yisuan/shared";
 import { isExpenseHead } from "@yisuan/tax";
 import type { SelfBilledPdfData } from "@yisuan/pdf";
 import { buildPdfFilename, renderSelfBilledPdfBlob } from "./downloadPdf";
-import { issueDateYear, type ImportLedgerRef } from "./taxImport";
+import { isBusinessOwnedByMe } from "./localCatalog";
+import {
+  OTHER_PARTY_IMPORT_BLOCKED,
+  issueDateYear,
+  type ImportLedgerRef,
+} from "./taxImport";
 import {
   deleteTaxVaultFile,
   loadTaxState,
@@ -24,6 +29,7 @@ export type SelfBilledExpenseInvoice = SelfBilledPdfData & {
   id: string;
   status: "draft" | "ready";
   total_payable_amount?: number;
+  business_id?: string | null;
 };
 
 export type CanImportSelfBilledResult =
@@ -147,6 +153,9 @@ export async function importSelfBilledAsBusinessExpense(
 ): Promise<ImportSelfBilledResult> {
   if (issueDateYear(invoice.issue_date) !== ya) {
     return { ok: false, reason: `Only YA ${ya} documents can be imported` };
+  }
+  if (!isBusinessOwnedByMe(invoice.business_id)) {
+    return { ok: false, reason: OTHER_PARTY_IMPORT_BLOCKED };
   }
   const state = loadTaxState();
   const year = state.years.find((item) => item.ya === ya);

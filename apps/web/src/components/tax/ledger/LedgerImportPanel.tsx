@@ -44,12 +44,29 @@ function ImportRow({
   );
 }
 
+function OtherPartyNote({ count }: { count: number }) {
+  if (count === 0) return null;
+  return (
+    <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
+      {count === 1
+        ? "1 document from a business that isn't yours is hidden. "
+        : `${count} documents from businesses that aren't yours are hidden. `}
+      They don&apos;t count toward your tax.{" "}
+      <Link to="/settings?tab=businesses" className="font-medium text-brand hover:underline">
+        Manage businesses
+      </Link>
+    </p>
+  );
+}
+
 export function LedgerImportPanel({
   ya,
   hasBusiness,
   duplicate,
   documents,
   selfBilled,
+  hiddenDocumentCount = 0,
+  hiddenSelfBilledCount = 0,
   importingId,
   onImportDocument,
   onImportSelfBilled,
@@ -60,6 +77,8 @@ export function LedgerImportPanel({
   duplicate: { reason: string; existingLineId?: string } | null;
   documents: { doc: ImportListDocument }[];
   selfBilled: { invoice: SelfBilledExpenseImportInvoice }[];
+  hiddenDocumentCount?: number;
+  hiddenSelfBilledCount?: number;
   importingId: string | null;
   onImportDocument: (doc: ImportListDocument) => void;
   onImportSelfBilled: (invoiceId: string) => void;
@@ -127,6 +146,7 @@ export function LedgerImportPanel({
               {FORM_BE_IMPORT_BLOCKED}
             </p>
           ) : null}
+          <OtherPartyNote count={hiddenDocumentCount} />
           {documents.length === 0 ? (
             <p className="rounded-xl border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-500">
               Everything is imported. Nothing waiting.
@@ -161,6 +181,7 @@ export function LedgerImportPanel({
               {FORM_BE_SELF_BILLED_IMPORT_BLOCKED}
             </p>
           ) : null}
+          <OtherPartyNote count={hiddenSelfBilledCount} />
           {selfBilled.length === 0 ? (
             <p className="rounded-xl border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-500">
               No ready self-billed invoices waiting.

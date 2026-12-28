@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { normalizeBusiness, upsertBusiness } from "./localCatalog";
+import { OTHER_PARTY_IMPORT_BLOCKED } from "./taxImport";
 import {
   FORM_BE_SELF_BILLED_IMPORT_BLOCKED,
   buildImportedSelfBilledExpenseLine,
@@ -235,6 +237,25 @@ describe("importSelfBilledAsBusinessExpense", () => {
       ok: false,
       reason: FORM_BE_SELF_BILLED_IMPORT_BLOCKED,
     });
+    expect(loadTaxState().ledger).toHaveLength(0);
+    expect(loadTaxState().vault).toHaveLength(0);
+  });
+
+  it("blocks a self-billed invoice issued for a business that belongs to someone else", async () => {
+    await saveTaxYear(sampleYear({ form: "B", status: "in_progress" }));
+    upsertBusiness(normalizeBusiness({ id: "friend", name: "Friend", owned_by_me: false }));
+    const result = await importSelfBilledAsBusinessExpense(
+      { ...readyInvoice, business_id: "friend" },
+      2026,
+      {
+        renderPdf: async () => new Blob(["pdf"], { type: "application/pdf" }),
+        uploadPdf: async () => ({
+          id: "vault-1",
+          relativePath: "2026/business-expense/vault-1.pdf",
+        }),
+      },
+    );
+    expect(result).toEqual({ ok: false, reason: OTHER_PARTY_IMPORT_BLOCKED });
     expect(loadTaxState().ledger).toHaveLength(0);
     expect(loadTaxState().vault).toHaveLength(0);
   });

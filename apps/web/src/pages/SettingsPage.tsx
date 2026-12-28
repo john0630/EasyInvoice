@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { formatAmount, hasNotesContent } from "@yisuan/shared";
 import { NotesContent } from "@/components/NotesContent";
 import { NotesEditor } from "@/components/editor/NotesEditor";
+import { Switch } from "@/components/Switch";
 import type { SavedLineItemPreset, SavedNotePreset } from "@/lib/localCatalog";
 import { useAuth } from "@/hooks/useAuth";
 import { useOrganization } from "@/hooks/useOrganization";
@@ -563,6 +564,12 @@ export function SettingsPage() {
 
       {localMode && tab === "businesses" && (
         <div className="space-y-4">
+          <p className="text-sm text-slate-500 leading-relaxed">
+            You can issue invoices for friends or other parties as a favour. Turn off{" "}
+            <span className="font-medium text-slate-700">This business is mine</span> for those
+            businesses so their invoices, receipts, and self-billed invoices are kept out of
+            your tax ledger, income, and expenses.
+          </p>
           <button
             onClick={() => {
               catalog.createBusiness("New Business");
@@ -613,6 +620,45 @@ export function SettingsPage() {
                     </button>
                   )}
                 </div>
+              </div>
+              <div
+                className={`flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 ${
+                  b.owned_by_me ? "bg-emerald-50" : "bg-amber-50"
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-medium text-slate-700">
+                      This business is mine
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                        b.owned_by_me
+                          ? "bg-emerald-100 text-emerald-700"
+                          : "bg-amber-100 text-amber-800"
+                      }`}
+                    >
+                      {b.owned_by_me ? "Mine" : "For someone else"}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {b.owned_by_me
+                      ? "Documents from this business count toward my tax income and expenses."
+                      : "Documents from this business are not my income and are kept out of my tax."}
+                  </p>
+                </div>
+                <Switch
+                  checked={b.owned_by_me}
+                  label="This business is mine"
+                  onChange={(owned) => {
+                    catalog.saveBusiness({ ...b, owned_by_me: owned });
+                    toast.success(
+                      owned
+                        ? `${b.name || "Business"} now counts toward your tax`
+                        : `${b.name || "Business"} is marked as someone else's`,
+                    );
+                  }}
+                />
               </div>
               <textarea
                 className={inputClass}

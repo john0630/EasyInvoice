@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BROWSER_KEYS } from "./localDataTypes";
-import { importDocumentAsBusinessIncome } from "./taxImport";
+import { normalizeBusiness, upsertBusiness } from "./localCatalog";
+import { OTHER_PARTY_IMPORT_BLOCKED, importDocumentAsBusinessIncome } from "./taxImport";
 import {
   deleteTaxAsset,
   deleteUsageProfile,
@@ -374,6 +375,25 @@ describe("importDocumentAsBusinessIncome", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.line.amount).toBe(800);
+  });
+
+  it("blocks an invoice issued for a business that belongs to someone else", async () => {
+    await saveTaxYear(sampleYear({ form: "B", status: "in_progress" }));
+    upsertBusiness(normalizeBusiness({ id: "friend", name: "Friend", owned_by_me: false }));
+    const result = await importDocumentAsBusinessIncome(
+      {
+        id: "inv-1",
+        kind: "invoice",
+        number: "INV-0001",
+        issue_date: "2026-03-15",
+        grand_total: 1500,
+        amount_paid: null,
+        business_id: "friend",
+      },
+      2026,
+    );
+    expect(result).toEqual({ ok: false, reason: OTHER_PARTY_IMPORT_BLOCKED });
+    expect(loadTaxState().ledger).toHaveLength(0);
   });
 
   it("blocks invoice import on a Form BE file", async () => {

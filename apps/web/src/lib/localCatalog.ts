@@ -30,6 +30,8 @@ export type SavedBusiness = {
   postcode: string;
   state: string;
   country: string;
+  /** False when the user issues documents for a friend or another party; those never count toward the user's own tax. */
+  owned_by_me: boolean;
 } & DocumentNumbering;
 
 export function suggestBusinessInvoicePrefix(name: string): string {
@@ -81,6 +83,7 @@ export function normalizeBusiness(
     postcode: business.postcode ?? "",
     state: business.state || "14",
     country: business.country || "MYS",
+    owned_by_me: business.owned_by_me ?? true,
     invoice_prefix: invoicePrefix,
     proforma_prefix:
       business.proforma_prefix?.trim() ||
@@ -100,6 +103,15 @@ export function normalizeBusiness(
 
 export function getBusinessById(id: string): SavedBusiness | null {
   return listBusinesses().find((b) => b.id === id) ?? null;
+}
+
+export function otherPartyBusinessIds(businesses: SavedBusiness[]): Set<string> {
+  return new Set(businesses.filter((b) => !b.owned_by_me).map((b) => b.id));
+}
+
+export function isBusinessOwnedByMe(businessId: string | null | undefined): boolean {
+  if (!businessId) return true;
+  return getBusinessById(businessId)?.owned_by_me !== false;
 }
 
 export function assignBusinessDocumentNumber(

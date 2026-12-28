@@ -1,7 +1,11 @@
+import { isBusinessOwnedByMe } from "./localCatalog";
 import { loadTaxState, saveLedgerLine, type TaxLedgerLine } from "./taxStorage";
 
 export const FORM_BE_IMPORT_BLOCKED =
   "Invoice import adds business income. Select business income in the tax wizard to use Form B before importing.";
+
+export const OTHER_PARTY_IMPORT_BLOCKED =
+  "This document was issued for a business that isn't yours, so it doesn't count toward your tax. Mark the business as yours in Settings → Businesses if that's wrong.";
 
 export type ImportAmountInput = {
   kind: string;
@@ -18,6 +22,7 @@ export type ImportableDocument = ImportAmountInput &
   ImportDocumentRef & {
     number: string;
     issue_date: string;
+    business_id?: string | null;
   };
 
 export type ImportLedgerRef = {
@@ -101,6 +106,9 @@ export async function importDocumentAsBusinessIncome(
 ): Promise<ImportDocumentResult> {
   if (issueDateYear(doc.issue_date) !== ya) {
     return { ok: false, reason: `Only YA ${ya} documents can be imported` };
+  }
+  if (!isBusinessOwnedByMe(doc.business_id)) {
+    return { ok: false, reason: OTHER_PARTY_IMPORT_BLOCKED };
   }
   const state = loadTaxState();
   const year = state.years.find((item) => item.ya === ya);

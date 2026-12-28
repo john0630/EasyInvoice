@@ -121,6 +121,7 @@ export type ImportListDocument = {
   issue_date: string;
   grand_total: number;
   amount_paid: number | null;
+  business_id?: string | null;
 };
 
 export type IncomeImportItem = {
@@ -136,6 +137,7 @@ export type SelfBilledExpenseImportInvoice = {
   issue_date: string;
   status: "draft" | "ready";
   total_payable_amount: number;
+  business_id?: string | null;
 };
 
 export type SelfBilledExpenseImportItem = {
@@ -485,10 +487,20 @@ export function todayIsoDate(now = new Date()): string {
   return isoDate(now.getFullYear(), now.getMonth() + 1, now.getDate());
 }
 
+type BusinessOwnedSource = { id: string; business_id?: string | null };
+
+function isOtherPartySource(
+  source: Pick<BusinessOwnedSource, "business_id">,
+  otherPartyIds: ReadonlySet<string>,
+): boolean {
+  return Boolean(source.business_id && otherPartyIds.has(source.business_id));
+}
+
 export function listIncomeImportDocuments(
   docs: ImportListDocument[],
   ledger: ImportLedgerRef[],
   ya = LEDGER_YA,
+  otherPartyIds: ReadonlySet<string> = new Set(),
 ): IncomeImportItem[] {
   return docs
     .filter(
@@ -496,6 +508,7 @@ export function listIncomeImportDocuments(
         INCOME_IMPORT_KINDS.has(doc.kind) &&
         !SELF_BILLED_KINDS.has(doc.kind) &&
         issueDateYear(doc.issue_date) === ya &&
+        !isOtherPartySource(doc, otherPartyIds) &&
         canImportDocument(doc, ledger).ok,
     )
     .map((doc) => ({ doc, canImport: true }));
@@ -505,15 +518,35 @@ export function listSelfBilledExpenseImportDocuments(
   invoices: SelfBilledExpenseImportInvoice[],
   ledger: ImportLedgerRef[],
   ya = LEDGER_YA,
+  otherPartyIds: ReadonlySet<string> = new Set(),
 ): SelfBilledExpenseImportItem[] {
   return invoices
     .filter(
       (invoice) =>
         invoice.status === "ready" &&
         issueDateYear(invoice.issue_date) === ya &&
+        !isOtherPartySource(invoice, otherPartyIds) &&
         !ledger.some((line) => line.source_document_id === invoice.id),
     )
     .map((invoice) => ({ invoice, canImport: true }));
+}
+
+/** Imported lines whose source invoice, receipt, or self-billed invoice was issued for someone else's business. */
+export function otherPartyLedgerLines<T extends Pick<TaxLedgerLine, "id" | "source" | "source_document_id">>(
+  lines: T[],
+  sources: BusinessOwnedSource[],
+  otherPartyIds: ReadonlySet<string>,
+): T[] {
+  if (otherPartyIds.size === 0) return [];
+  const otherPartySourceIds = new Set(
+    sources.filter((source) => isOtherPartySource(source, otherPartyIds)).map((source) => source.id),
+  );
+  return lines.filter(
+    (line) =>
+      line.source === "invoice_import" &&
+      Boolean(line.source_document_id) &&
+      otherPartySourceIds.has(line.source_document_id!),
+  );
 }
 
 function parseAmount(value: string): number | null {

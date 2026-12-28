@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
   EXPENSE_HEADS,
@@ -59,6 +59,7 @@ import {
   summariseLedgerLines,
   listIncomeImportDocuments,
   listSelfBilledExpenseImportDocuments,
+  otherPartyLedgerLines,
   LEDGER_KIND_LABELS as KIND_LABELS_LEDGER,
   type ImportListDocument,
   type ManualLedgerInput,
@@ -87,7 +88,9 @@ import {
   type TaxVaultFile,
 } from "@/lib/taxStorage";
 import { refreshTaxUploadUrls, taxUploadUrl } from "@/lib/taxUploads";
-import type { DbDocument } from "@/lib/supabase";
+import { isSupabaseConfigured, type DbDocument } from "@/lib/supabase";
+import { listBusinesses, otherPartyBusinessIds } from "@/lib/localCatalog";
+import { formatRm } from "@/lib/taxDashboard";
 
 const EMPTY_FORM: ManualLedgerInput = {
   date: "",
@@ -118,7 +121,7 @@ function todayIso(): string {
   return `${now.getFullYear()}-${month}-${day}`;
 }
 
-function toImportDoc(doc: DbDocument): ImportListDocument {
+function toImportDoc(doc: DbDocument & { business_id?: string | null }): ImportListDocument {
   return {
     id: doc.id,
     kind: doc.kind,
@@ -126,6 +129,7 @@ function toImportDoc(doc: DbDocument): ImportListDocument {
     issue_date: doc.issue_date,
     grand_total: Number(doc.grand_total),
     amount_paid: doc.amount_paid == null ? null : Number(doc.amount_paid),
+    business_id: doc.business_id ?? null,
   };
 }
 
@@ -147,6 +151,7 @@ function toSelfBilledListInvoice(
     issue_date: invoice.issue_date,
     status: invoice.status,
     total_payable_amount: invoice.totals.total_payable_amount,
+    business_id: invoice.business_id ?? null,
   };
 }
 
@@ -346,18 +351,41 @@ export function TaxLedgerPage() {
     document.getElementById(hash.slice(1))?.scrollIntoView({ block: "center" });
   }, [pagedLines.page, pagedLines.items]);
 
+  const otherPartyIds = useMemo(
+    () => (isSupabaseConfigured ? new Set<string>() : otherPartyBusinessIds(listBusinesses())),
+    [],
+  );
+  const selfBilledListInvoices = useMemo(
+    () => selfBilled.map(toSelfBilledListInvoice),
+    [selfBilled],
+  );
   const importItems = useMemo(
-    () => listIncomeImportDocuments(docs, ledger, LEDGER_YA),
-    [docs, ledger],
+    () => listIncomeImportDocuments(docs, ledger, LEDGER_YA, otherPartyIds),
+    [docs, ledger, otherPartyIds],
+  );
+  const hiddenDocumentCount = useMemo(
+    () => listIncomeImportDocuments(docs, ledger, LEDGER_YA).length - importItems.length,
+    [docs, ledger, importItems],
   );
   const selfBilledImportItems = useMemo(
     () =>
       listSelfBilledExpenseImportDocuments(
-        selfBilled.map(toSelfBilledListInvoice),
+        selfBilledListInvoices,
         ledger,
         LEDGER_YA,
+        otherPartyIds,
       ),
-    [selfBilled, ledger],
+    [selfBilledListInvoices, ledger, otherPartyIds],
+  );
+  const hiddenSelfBilledCount = useMemo(
+    () =>
+      listSelfBilledExpenseImportDocuments(selfBilledListInvoices, ledger, LEDGER_YA).length -
+      selfBilledImportItems.length,
+    [selfBilledListInvoices, ledger, selfBilledImportItems],
+  );
+  const otherPartyLines = useMemo(
+    () => otherPartyLedgerLines(yearLines, [...docs, ...selfBilledListInvoices], otherPartyIds),
+    [yearLines, docs, selfBilledListInvoices, otherPartyIds],
   );
 
   const handleManualSave = async (keepOpen: boolean) => {
@@ -670,6 +698,45 @@ export function TaxLedgerPage() {
           </button>
         </div>
       </header>
+
+      {otherPartyLines.length > 0 ? (
+        <section
+          role="alert"
+          className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
+        >
+          <p className="font-semibold">
+            {otherPartyLines.length === 1
+              ? "1 ledger line came from a business that isn't yours"
+              : `${otherPartyLines.length} ledger lines came from businesses that aren't yours`}
+          </p>
+          <p className="mt-1 text-amber-800">
+            These were imported before the business was marked as someone else&apos;s. They
+            still count toward your tax until you delete them, or{" "}
+            <Link to="/settings?tab=businesses" className="font-medium text-brand hover:underline">
+              mark the business as yours
+            </Link>
+            .
+          </p>
+          <ul className="mt-3 divide-y divide-amber-200 rounded-xl border border-amber-200 bg-white">
+            {otherPartyLines.map((line) => (
+              <li key={line.id} className="flex items-center gap-3 px-3 py-2">
+                <span className="min-w-0 flex-1 truncate text-slate-800">{line.description}</span>
+                <span className="shrink-0 text-xs text-slate-500">{line.date}</span>
+                <span className="shrink-0 font-semibold tabular-nums text-slate-900">
+                  {formatRm(line.amount)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => viewExistingLine(line.id)}
+                  className="shrink-0 text-xs font-medium text-brand hover:underline"
+                >
+                  View
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-slate-700">Summary</h2>
@@ -1131,6 +1198,8 @@ export function TaxLedgerPage() {
             duplicate={duplicate}
             documents={importItems}
             selfBilled={selfBilledImportItems}
+            hiddenDocumentCount={hiddenDocumentCount}
+            hiddenSelfBilledCount={hiddenSelfBilledCount}
             importingId={importingId}
             onImportDocument={(doc) => void handleImport(doc)}
             onImportSelfBilled={(invoiceId) => void handleSelfBilledImport(invoiceId)}

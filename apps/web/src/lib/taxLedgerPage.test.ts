@@ -18,6 +18,7 @@ import {
   ledgerPageForLineId,
   listIncomeImportDocuments,
   listSelfBilledExpenseImportDocuments,
+  otherPartyLedgerLines,
   paginateLedgerLines,
   searchLedgerLines,
   taxTreatmentForKind,
@@ -121,6 +122,19 @@ describe("listIncomeImportDocuments", () => {
     const items = listIncomeImportDocuments([invoice, invoice2025, receipt], []);
     expect(items.map((item) => item.doc.id)).toEqual(["inv-1", "rec-1"]);
   });
+
+  it("omits documents issued for a business that belongs to someone else", () => {
+    const items = listIncomeImportDocuments(
+      [
+        { ...invoice, business_id: "mine" },
+        { ...receipt, business_id: "friend" },
+      ],
+      [],
+      LEDGER_YA,
+      new Set(["friend"]),
+    );
+    expect(items.map((item) => item.doc.id)).toEqual(["inv-1"]);
+  });
 });
 
 describe("listSelfBilledExpenseImportDocuments", () => {
@@ -152,6 +166,57 @@ describe("listSelfBilledExpenseImportDocuments", () => {
       [{ id: "line-9", source_document_id: "sbi-1" }],
     );
     expect(items).toEqual([]);
+  });
+
+  it("omits self-billed invoices issued for a business that belongs to someone else", () => {
+    const items = listSelfBilledExpenseImportDocuments(
+      [{ ...readySelfBilled, business_id: "friend" }],
+      [],
+      LEDGER_YA,
+      new Set(["friend"]),
+    );
+    expect(items).toEqual([]);
+  });
+});
+
+describe("otherPartyLedgerLines", () => {
+  const importedLine = (id: string, sourceId: string | null) => ({
+    id,
+    ya: LEDGER_YA,
+    date: "2026-03-15",
+    description: id,
+    amount: 100,
+    kind: "business_income" as const,
+    tax_treatment: "taxable" as const,
+    source: "invoice_import" as const,
+    source_document_id: sourceId,
+  });
+
+  it("finds imported lines whose source document belongs to someone else's business", () => {
+    const lines = otherPartyLedgerLines(
+      [
+        importedLine("line-mine", "inv-1"),
+        importedLine("line-friend", "rec-1"),
+        importedLine("line-friend-sb", "sbi-1"),
+        { ...importedLine("line-manual", null), source: "manual" as const },
+      ],
+      [
+        { id: "inv-1", business_id: "mine" },
+        { id: "rec-1", business_id: "friend" },
+        { id: "sbi-1", business_id: "friend" },
+      ],
+      new Set(["friend"]),
+    );
+    expect(lines.map((line) => line.id)).toEqual(["line-friend", "line-friend-sb"]);
+  });
+
+  it("returns nothing when every business is mine", () => {
+    const lines = otherPartyLedgerLines(
+      [importedLine("line-1", "rec-1")],
+      [{ id: "rec-1", business_id: "friend" }],
+      new Set(),
+    );
+    expect(lines).toEqual([]);
   });
 });
 
