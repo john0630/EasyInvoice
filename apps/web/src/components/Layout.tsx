@@ -13,6 +13,7 @@ import {
   TAX_STATE_EVENT,
 } from "@/lib/taxStorage";
 import { refreshTaxUploadUrls } from "@/lib/taxUploads";
+import { hydrateBankCloudState } from "@/lib/bank/bankStorage";
 
 function statementsVisible(): boolean {
   return currentYaForm(loadTaxState()) === "B";
@@ -65,6 +66,7 @@ export function Layout() {
     void (async () => {
       try {
         await hydrateTaxCloudState(orgId);
+        await hydrateBankCloudState(orgId);
         await refreshTaxUploadUrls();
         if (!cancelled) setTaxLoadError(null);
       } catch (error) {

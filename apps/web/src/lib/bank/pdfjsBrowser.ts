@@ -18,7 +18,8 @@ export function browserPdfjs(): Promise<PdfjsLike> {
 export async function renderPdfFirstPage(data: ArrayBuffer, scale = 1.5): Promise<string> {
   loaded ??= loadPdfjs();
   const pdfjs = await loaded;
-  const pdf = await pdfjs.getDocument({ data: new Uint8Array(data) }).promise;
+  const task = pdfjs.getDocument({ data: new Uint8Array(data) });
+  const pdf = await task.promise;
   try {
     const page = await pdf.getPage(1);
     const viewport = page.getViewport({ scale });
@@ -30,6 +31,6 @@ export async function renderPdfFirstPage(data: ArrayBuffer, scale = 1.5): Promis
     await page.render({ canvasContext: context, viewport, canvas }).promise;
     return canvas.toDataURL("image/png");
   } finally {
-    await pdf.destroy();
+    await task.destroy();
   }
 }

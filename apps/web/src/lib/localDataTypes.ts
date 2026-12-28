@@ -21,6 +21,9 @@ export type LocalDataSnapshot = {
   taxBooks: unknown[];
   taxAssets: unknown[];
   taxUsageProfiles: unknown[];
+  taxBankStatements: unknown[];
+  taxBankLines: unknown[];
+  taxPayeeRules: unknown[];
   meta: LocalDataMeta;
 };
 
@@ -41,6 +44,9 @@ export const BROWSER_KEYS = {
   taxBooks: "easy-invoice-tax-books",
   taxAssets: "easy-invoice-tax-assets",
   taxUsageProfiles: "easy-invoice-tax-usage-profiles",
+  taxBankStatements: "easy-invoice-tax-bank-statements",
+  taxBankLines: "easy-invoice-tax-bank-lines",
+  taxPayeeRules: "easy-invoice-tax-payee-rules",
 } as const;
 
 export function emptySnapshot(now = new Date().toISOString()): LocalDataSnapshot {
@@ -61,6 +67,9 @@ export function emptySnapshot(now = new Date().toISOString()): LocalDataSnapshot
     taxBooks: [],
     taxAssets: [],
     taxUsageProfiles: [],
+    taxBankStatements: [],
+    taxBankLines: [],
+    taxPayeeRules: [],
     meta: {
       activeBusinessId: null,
       localStorageImported: false,
@@ -85,7 +94,10 @@ export function isSnapshotEmpty(snapshot: LocalDataSnapshot): boolean {
     (snapshot.taxVault?.length ?? 0) === 0 &&
     (snapshot.taxBooks?.length ?? 0) === 0 &&
     (snapshot.taxAssets?.length ?? 0) === 0 &&
-    (snapshot.taxUsageProfiles?.length ?? 0) === 0
+    (snapshot.taxUsageProfiles?.length ?? 0) === 0 &&
+    (snapshot.taxBankStatements?.length ?? 0) === 0 &&
+    (snapshot.taxBankLines?.length ?? 0) === 0 &&
+    (snapshot.taxPayeeRules?.length ?? 0) === 0
   );
 }
 
@@ -113,6 +125,9 @@ export function isValidSnapshot(value: unknown): value is LocalDataSnapshot {
   if (v.taxAssets !== undefined && !Array.isArray(v.taxAssets)) return false;
   if (v.taxUsageProfiles !== undefined && !Array.isArray(v.taxUsageProfiles)) {
     return false;
+  }
+  for (const key of ["taxBankStatements", "taxBankLines", "taxPayeeRules"] as const) {
+    if (v[key] !== undefined && !Array.isArray(v[key])) return false;
   }
   if (!(v.activeBusinessId === null || typeof v.activeBusinessId === "string")) {
     return false;
@@ -169,6 +184,9 @@ export function snapshotFromBrowserStorage(
   const taxBooks = parseJsonUnknown(getItem(BROWSER_KEYS.taxBooks));
   const taxAssets = parseJsonUnknown(getItem(BROWSER_KEYS.taxAssets));
   const taxUsageProfiles = parseJsonUnknown(getItem(BROWSER_KEYS.taxUsageProfiles));
+  const taxBankStatements = parseJsonUnknown(getItem(BROWSER_KEYS.taxBankStatements));
+  const taxBankLines = parseJsonUnknown(getItem(BROWSER_KEYS.taxBankLines));
+  const taxPayeeRules = parseJsonUnknown(getItem(BROWSER_KEYS.taxPayeeRules));
   const activeRaw = getItem(BROWSER_KEYS.activeBusinessId);
   let activeBusinessId: string | null = null;
   if (activeRaw && activeRaw.trim() !== "") {
@@ -203,6 +221,9 @@ export function snapshotFromBrowserStorage(
     taxBooks: Array.isArray(taxBooks) ? taxBooks : [],
     taxAssets: Array.isArray(taxAssets) ? taxAssets : [],
     taxUsageProfiles: Array.isArray(taxUsageProfiles) ? taxUsageProfiles : [],
+    taxBankStatements: Array.isArray(taxBankStatements) ? taxBankStatements : [],
+    taxBankLines: Array.isArray(taxBankLines) ? taxBankLines : [],
+    taxPayeeRules: Array.isArray(taxPayeeRules) ? taxPayeeRules : [],
     meta: {
       activeBusinessId,
       localStorageImported: true,
@@ -246,6 +267,9 @@ export function applySnapshotToBrowserStorage(
     BROWSER_KEYS.taxUsageProfiles,
     JSON.stringify(snapshot.taxUsageProfiles ?? []),
   );
+  setItem(BROWSER_KEYS.taxBankStatements, JSON.stringify(snapshot.taxBankStatements ?? []));
+  setItem(BROWSER_KEYS.taxBankLines, JSON.stringify(snapshot.taxBankLines ?? []));
+  setItem(BROWSER_KEYS.taxPayeeRules, JSON.stringify(snapshot.taxPayeeRules ?? []));
 
   if (snapshot.taxProfile == null) {
     if (removeItem) removeItem(BROWSER_KEYS.taxProfile);
@@ -276,6 +300,9 @@ export function normalizeSnapshot(
     taxUsageProfiles: Array.isArray(snapshot.taxUsageProfiles)
       ? snapshot.taxUsageProfiles
       : [],
+    taxBankStatements: Array.isArray(snapshot.taxBankStatements) ? snapshot.taxBankStatements : [],
+    taxBankLines: Array.isArray(snapshot.taxBankLines) ? snapshot.taxBankLines : [],
+    taxPayeeRules: Array.isArray(snapshot.taxPayeeRules) ? snapshot.taxPayeeRules : [],
     activeBusinessId,
     meta: {
       ...snapshot.meta,

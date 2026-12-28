@@ -222,6 +222,10 @@ function usingCloudTaxStorage(): boolean {
   );
 }
 
+export function isCloudTaxStorage(): boolean {
+  return usingCloudTaxStorage();
+}
+
 function cloudWriteError(error: unknown): Error {
   if (error instanceof Error) return error;
   if (error && typeof error === "object" && "message" in error) {

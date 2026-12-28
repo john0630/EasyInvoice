@@ -27,6 +27,9 @@ export const LOCAL_BACKUP_JSON_FILES = [
   "tax-books.json",
   "tax-assets.json",
   "tax-usage-profiles.json",
+  "tax-bank-statements.json",
+  "tax-bank-lines.json",
+  "tax-payee-rules.json",
   "meta.json",
 ] as const;
 

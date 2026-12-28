@@ -1,13 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { extractPdfTextItems, type PdfjsLike } from "./pdfText";
-import { parseStatementItems } from "./parsers";
-import { continuityIssues, proveStatement } from "./proof";
+import { extractPdfTextItems, type PdfjsLike } from "./src/lib/bank/pdfText";
+import { parseStatementItems } from "./src/lib/bank/parsers";
+import { continuityIssues, proveStatement } from "./src/lib/bank/proof";
 
 /**
  * Opt-in check against real statements kept outside the repository:
- * BANK_SAMPLES_DIR=C:\path\to\statements pnpm --filter @yisuan/web exec vitest run samples.local
+ * BANK_SAMPLES_DIR=C:\path\to\statements pnpm --filter @yisuan/web exec vitest run bankSamples
  */
 const dir = process.env.BANK_SAMPLES_DIR;
 

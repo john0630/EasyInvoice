@@ -35,8 +35,13 @@ const FILES = {
   taxBooks: "tax-books.json",
   taxAssets: "tax-assets.json",
   taxUsageProfiles: "tax-usage-profiles.json",
+  taxBankStatements: "tax-bank-statements.json",
+  taxBankLines: "tax-bank-lines.json",
+  taxPayeeRules: "tax-payee-rules.json",
   meta: "meta.json",
 } as const;
+
+const BANK_SNAPSHOT_KEYS = ["taxBankStatements", "taxBankLines", "taxPayeeRules"] as const;
 
 function ensureDataDir() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -98,6 +103,12 @@ function loadSnapshot():
   if (!taxAssets.ok) return taxAssets;
   const taxUsageProfiles = readJsonFile(FILES.taxUsageProfiles);
   if (!taxUsageProfiles.ok) return taxUsageProfiles;
+  const bankArrays: Partial<Record<(typeof BANK_SNAPSHOT_KEYS)[number], unknown[]>> = {};
+  for (const key of BANK_SNAPSHOT_KEYS) {
+    const loaded = readJsonFile(FILES[key]);
+    if (!loaded.ok) return loaded;
+    bankArrays[key] = Array.isArray(loaded.value) ? loaded.value : [];
+  }
   const meta = readJsonFile(FILES.meta);
   if (!meta.ok) return meta;
 
@@ -131,6 +142,9 @@ function loadSnapshot():
     taxUsageProfiles: Array.isArray(taxUsageProfiles.value)
       ? taxUsageProfiles.value
       : [],
+    taxBankStatements: bankArrays.taxBankStatements ?? [],
+    taxBankLines: bankArrays.taxBankLines ?? [],
+    taxPayeeRules: bankArrays.taxPayeeRules ?? [],
     activeBusinessId:
       typeof metaValue.activeBusinessId === "string"
         ? metaValue.activeBusinessId
@@ -168,6 +182,7 @@ function saveSnapshot(snapshot: LocalDataSnapshot) {
   atomicWriteJson(FILES.taxBooks, normalized.taxBooks);
   atomicWriteJson(FILES.taxAssets, normalized.taxAssets);
   atomicWriteJson(FILES.taxUsageProfiles, normalized.taxUsageProfiles);
+  for (const key of BANK_SNAPSHOT_KEYS) atomicWriteJson(FILES[key], normalized[key]);
   atomicWriteJson(FILES.meta, normalized.meta);
   return normalized;
 }

@@ -43,6 +43,9 @@ const JSON_TO_SNAPSHOT: Record<
   "tax-books.json": "taxBooks",
   "tax-assets.json": "taxAssets",
   "tax-usage-profiles.json": "taxUsageProfiles",
+  "tax-bank-statements.json": "taxBankStatements",
+  "tax-bank-lines.json": "taxBankLines",
+  "tax-payee-rules.json": "taxPayeeRules",
   "meta.json": "meta",
 };
 
@@ -70,6 +73,9 @@ export function snapshotToBackupJson(
     "tax-books.json": jsonBytes(normalized.taxBooks),
     "tax-assets.json": jsonBytes(normalized.taxAssets),
     "tax-usage-profiles.json": jsonBytes(normalized.taxUsageProfiles),
+    "tax-bank-statements.json": jsonBytes(normalized.taxBankStatements),
+    "tax-bank-lines.json": jsonBytes(normalized.taxBankLines),
+    "tax-payee-rules.json": jsonBytes(normalized.taxPayeeRules),
     "meta.json": jsonBytes(normalized.meta),
   };
 }
