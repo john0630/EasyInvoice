@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
   assetYearSummary,
@@ -233,7 +233,8 @@ export function TaxAssetsPage() {
   const [version, setVersion] = useState(0);
   const state = useMemo(() => loadTaxState(), [version]);
   const refresh = () => setVersion((value) => value + 1);
-  const [tab, setTab] = useState<Tab>("assets");
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(searchParams.get("tab") === "profiles" ? "profiles" : "assets");
   const [assistant, setAssistant] = useState<{ asset?: TaxAsset; prefill?: Partial<AssetAssistantAnswers> } | null>(null);
   const [disposing, setDisposing] = useState<TaxAsset | null>(null);
   const [editingProfile, setEditingProfile] = useState<string | null>(null);

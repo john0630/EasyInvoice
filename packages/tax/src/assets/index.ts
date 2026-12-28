@@ -6,4 +6,5 @@ export * from "./depreciation";
 export * from "./ledgerTotals";
 export * from "./summary";
 export * from "./validation";
+export * from "./missedClaims";
 export { yearOf as assetYearOf } from "./dates";

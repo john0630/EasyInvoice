@@ -75,25 +75,47 @@ export function taxOnChargeableIncome(amount: number): number {
   return round2(tax);
 }
 
+/** Rate on the next ringgit of chargeable income. */
+export function marginalTaxRate(chargeableIncome: number): number {
+  const amount = Math.max(chargeableIncome, 0);
+  return YA2026_RATE_BANDS.find((band) => amount < band.upTo)?.rate ?? 0;
+}
+
+export type BusinessAdjustmentInput = Pick<
+  TaxComputationInput,
+  | "business_income"
+  | "business_expenses"
+  | "capital_allowance"
+  | "non_deductible"
+  | "balancing_charge"
+  | "balancing_allowance"
+  | "unabsorbed_ca_brought_forward"
+>;
+
+export function businessAdjustment(input: BusinessAdjustmentInput) {
+  const adjusted_income = round2(
+    input.business_income -
+      input.business_expenses +
+      (input.non_deductible ?? 0) +
+      (input.balancing_charge ?? 0) -
+      (input.balancing_allowance ?? 0),
+  );
+  const ca_available = round2(input.capital_allowance + (input.unabsorbed_ca_brought_forward ?? 0));
+  const ca_used = round2(Math.min(ca_available, Math.max(adjusted_income, 0)));
+  return {
+    adjusted_income,
+    ca_available,
+    ca_used,
+    unabsorbed_ca_carried_forward: round2(ca_available - ca_used),
+  };
+}
+
 export function computeTax(input: TaxComputationInput): TaxComputationResult {
   const form = resolveTaxForm(input.sources);
-  const businessIncome = form === "B" ? input.business_income : 0;
-  const businessExpenses = form === "B" ? input.business_expenses : 0;
   const isB = form === "B";
-  const adjusted_income = isB
-    ? round2(
-        businessIncome -
-          businessExpenses +
-          (input.non_deductible ?? 0) +
-          (input.balancing_charge ?? 0) -
-          (input.balancing_allowance ?? 0),
-      )
-    : 0;
-  const ca_available = isB
-    ? round2(input.capital_allowance + (input.unabsorbed_ca_brought_forward ?? 0))
-    : 0;
-  const ca_used = round2(Math.min(ca_available, Math.max(adjusted_income, 0)));
-  const unabsorbed_ca_carried_forward = round2(ca_available - ca_used);
+  const { adjusted_income, ca_available, ca_used, unabsorbed_ca_carried_forward } = isB
+    ? businessAdjustment(input)
+    : { adjusted_income: 0, ca_available: 0, ca_used: 0, unabsorbed_ca_carried_forward: 0 };
   const business_profit = round2(adjusted_income - ca_used);
   const business_loss = Math.max(-business_profit, 0);
   const exempt_income = Math.min(

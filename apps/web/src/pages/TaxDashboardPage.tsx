@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { MissedClaimsCard } from "@/components/tax/MissedClaimsCard";
 import { buildDashboard, formatRm } from "@/lib/taxDashboard";
 import {
   dashboardStatusLabel,
@@ -429,12 +430,14 @@ export function TaxDashboardPage() {
               </div>
             ) : null}
           </div>
-        ) : (
+        ) : model.missedClaims.blocking === 0 ? (
           <p className="mt-4 text-sm text-emerald-700">
             No blocking gaps. You can prepare the MyTax pack.
           </p>
-        )}
+        ) : null}
       </section>
+
+      <MissedClaimsCard result={model.missedClaims} />
 
       <section>
         <div className="mb-3 flex flex-wrap items-end justify-between gap-3">

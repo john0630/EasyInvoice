@@ -1,10 +1,14 @@
 import {
   YA2026_DONATION_LIMIT_RATE,
   YA2026_RELIEF_CAPS,
+  businessAdjustment,
   computeReliefs,
   computeTax,
+  findMissedClaims,
+  marginalTaxRate,
   packReadiness,
   resolveTaxForm,
+  type MissedClaimsResult,
   type PackReadinessResult,
   type ReliefInput,
   type ReliefResult,
@@ -57,6 +61,7 @@ export type DashboardModel = {
   reliefTotal: number;
   computation: TaxComputationResult | null;
   gaps: { missing: string[]; warnings: string[] };
+  missedClaims: MissedClaimsResult;
 };
 
 const RELIEF_LABELS: Record<string, string> = {
@@ -215,8 +220,24 @@ export type YaTaxContext = {
   businessYear: BusinessYear;
   unusedReliefRoom: number;
   donationExcess: number;
+  missedClaims: MissedClaimsResult;
   readiness: PackReadinessResult;
 };
+
+function priorYearUnabsorbedCa(state: TaxState): number | null {
+  const ya = DEFAULT_YA - 1;
+  const year = state.years.find((item) => item.ya === ya);
+  if (!year?.has_business) return null;
+  const prior = buildBusinessYear({
+    ledger: state.ledger,
+    assets: state.assets,
+    usageProfiles: state.usageProfiles,
+    books: state.books.find((item) => item.ya === ya),
+    year,
+    ya,
+  });
+  return businessAdjustment(prior.computation).unabsorbed_ca_carried_forward;
+}
 
 export function buildYaTaxContext(state: TaxState): YaTaxContext {
   const year = yearForDashboard(state);
@@ -307,7 +328,35 @@ export function buildYaTaxContext(state: TaxState): YaTaxContext {
         0,
       );
 
-  const readiness = packReadiness({
+  const estimatedChargeable =
+    computation?.chargeable_income ??
+    employmentIncome +
+      otherIncome +
+      (form === "B"
+        ? businessYear.computation.business_income -
+          businessYear.computation.business_expenses -
+          businessYear.capitalAllowance
+        : 0) -
+      (reliefs?.total ?? 0);
+  const missedClaims = findMissedClaims({
+    ya: DEFAULT_YA,
+    form,
+    assets: state.assets,
+    profiles: state.usageProfiles,
+    ledger: state.ledger.map((line) => ({
+      ...line,
+      description: line.statement_description?.trim() || line.description,
+    })),
+    marginal_rate: marginalTaxRate(estimatedChargeable),
+    capital_allowance_manual_override: year.capital_allowance_manual_override ?? 0,
+    unabsorbed_ca_brought_forward: year.unabsorbed_ca_brought_forward ?? 0,
+    prior_year_unabsorbed_ca: priorYearUnabsorbedCa(state),
+    lifestyle_relief_room: reliefs?.remaining.lifestyle ?? YA2026_RELIEF_CAPS.lifestyle,
+    has_employment: year.has_employment,
+    summary: businessYear.assets,
+  });
+
+  const baseReadiness = packReadiness({
     tin: state.profile?.tin ?? "",
     full_name: state.profile?.full_name ?? "",
     mykad_or_passport: state.profile?.mykad_or_passport ?? "",
@@ -345,6 +394,17 @@ export function buildYaTaxContext(state: TaxState): YaTaxContext {
     housing_loan_spend: spend.housing_loan_interest ?? 0,
     housing_loan_eligible: eligibility.housing_loan_interest,
   });
+  const blocking = missedClaims.findings.filter((finding) => finding.severity === "blocking");
+  const readiness: PackReadinessResult = {
+    ready: baseReadiness.ready && blocking.length === 0,
+    missing: [...baseReadiness.missing, ...blocking.map((finding) => finding.message)],
+    warnings: [
+      ...baseReadiness.warnings,
+      ...missedClaims.findings
+        .filter((finding) => finding.severity === "warning")
+        .map((finding) => finding.message),
+    ],
+  };
 
   return {
     year,
@@ -363,6 +423,7 @@ export function buildYaTaxContext(state: TaxState): YaTaxContext {
     businessYear,
     unusedReliefRoom,
     donationExcess,
+    missedClaims,
     readiness,
   };
 }
@@ -422,6 +483,7 @@ export function buildDashboard(state: TaxState): DashboardModel {
     });
   }
 
+  const missedMessages = new Set(context.missedClaims.findings.map((finding) => finding.message));
   const taxableIncome =
     computation?.aggregate_income ??
     employmentIncome +
@@ -447,6 +509,10 @@ export function buildDashboard(state: TaxState): DashboardModel {
     reliefs: reliefRows,
     reliefTotal: reliefs?.total ?? 0,
     computation,
-    gaps: { missing: readiness.missing, warnings: readiness.warnings },
+    gaps: {
+      missing: readiness.missing.filter((item) => !missedMessages.has(item)),
+      warnings: readiness.warnings.filter((item) => !missedMessages.has(item)),
+    },
+    missedClaims: context.missedClaims,
   };
 }

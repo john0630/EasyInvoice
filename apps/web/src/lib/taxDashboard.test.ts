@@ -6,6 +6,7 @@ import {
 } from "./taxProfileDefaults";
 import {
   buildDashboard,
+  buildYaTaxContext,
   formatRm,
   lifestyleReliefPrompt,
 } from "./taxDashboard";
@@ -58,6 +59,56 @@ describe("lifestyleReliefPrompt", () => {
     expect(lifestyleReliefPrompt(800, 2500)).toBe(
       "Lifestyle: RM800 remaining of RM2,500. Keep receipts for books, devices, internet, or self-improvement courses.",
     );
+  });
+});
+
+describe("missed claims", () => {
+  function formBState(ledger: TaxLedgerLine[]): TaxState {
+    const profile = emptyTaxProfile();
+    profile.full_name = "Amina";
+    profile.tin = "IG123";
+    profile.mykad_or_passport = "900101015555";
+    profile.resident = true;
+    const year = emptyTaxYear();
+    year.has_business = true;
+    year.form = "B";
+    return emptyState({ profile, years: [year], ledger });
+  }
+
+  it("blocks the pack for an unlinked capital purchase and shows it only in the missed-claims card", () => {
+    const state = formBState([
+      {
+        id: "income",
+        ya: 2026,
+        date: "2026-02-01",
+        description: "Repair job",
+        amount: 80000,
+        kind: "business_income",
+        tax_treatment: "taxable",
+        source: "manual",
+      },
+      {
+        id: "laptop",
+        ya: 2026,
+        date: "2026-03-01",
+        description: "Laptop",
+        amount: 6000,
+        kind: "capital_purchase",
+        tax_treatment: "taxable",
+        source: "manual",
+        expense_head: "capital_purchase",
+      },
+    ]);
+    const context = buildYaTaxContext(state);
+    expect(context.missedClaims.blocking).toBe(1);
+    expect(context.readiness.ready).toBe(false);
+    expect(context.readiness.missing.some((item) => item.includes('"Laptop"'))).toBe(true);
+    // Chargeable 80,000 - 9,000 = 71,000 sits in the 19% band; 6,000 x 30% x 19% = 342.
+    expect(context.missedClaims.estimated_total).toBe(342);
+
+    const model = buildDashboard(state);
+    expect(model.gaps.missing.some((item) => item.includes('"Laptop"'))).toBe(false);
+    expect(model.missedClaims.findings[0].check).toBe("unlinked_capital_purchase");
   });
 });
 
