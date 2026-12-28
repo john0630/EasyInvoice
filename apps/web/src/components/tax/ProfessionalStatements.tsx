@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import {
   formatStatementAmount,
+  type AccountNote,
   type SelfBilledExpenseScheduleRow,
   type StatementLine,
   type StatementPack,
@@ -20,13 +21,22 @@ function amountClass(kind: StatementLine["kind"]): string {
   return "";
 }
 
+export const DRAFT_BANNER = "DRAFT – NOT FOR SUBMISSION";
+
 export function StatementSheet({
   children,
+  draft = false,
 }: {
   children: ReactNode;
+  draft?: boolean;
 }) {
   return (
     <article className="statement-sheet bg-white text-slate-900 shadow-sm border border-slate-200 px-8 py-10 print:shadow-none print:border-0 print:px-0">
+      {draft ? (
+        <p className="mb-6 border border-red-300 bg-red-50 py-1 text-center text-[11px] font-bold tracking-[0.2em] text-red-700">
+          {DRAFT_BANNER}
+        </p>
+      ) : null}
       {children}
     </article>
   );
@@ -46,6 +56,11 @@ export function StatementHeader({
       <p className="text-sm font-bold tracking-wide uppercase">
         {pack.entityName}
       </p>
+      {pack.tradingName ? (
+        <p className="text-xs font-semibold uppercase mt-0.5">
+          Trading as {pack.tradingName}
+        </p>
+      ) : null}
       {pack.tin ? (
         <p className="text-xs mt-1">TAX FILE NO: {pack.tin}</p>
       ) : null}
@@ -239,4 +254,59 @@ export function SelfBilledScheduleTable({
 
 export function StatementFootnote({ children }: { children: ReactNode }) {
   return <p className="mt-8 text-[11px] text-slate-600">{children}</p>;
+}
+
+export function AccountNotesList({ notes }: { notes: AccountNote[] }) {
+  return (
+    <ol className="space-y-6 text-[13px] leading-6">
+      {notes.map((note, index) => (
+        <li key={note.title}>
+          <h3 className="text-xs font-bold uppercase tracking-wide">
+            {index + 1}. {note.title}
+          </h3>
+          {note.paragraphs.map((paragraph) => (
+            <p key={paragraph} className="mt-1">
+              {paragraph}
+            </p>
+          ))}
+          {note.items && note.items.length > 0 ? (
+            <ul className="mt-1 list-disc pl-6">
+              {note.items.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          ) : null}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export function DeclarationBlock({
+  paragraphs,
+  name,
+}: {
+  paragraphs: string[];
+  name: string;
+}) {
+  return (
+    <div className="text-[13px] leading-6">
+      {paragraphs.map((paragraph) => (
+        <p key={paragraph} className="mt-3 first:mt-0">
+          {paragraph}
+        </p>
+      ))}
+      <div className="mt-16 grid grid-cols-2 gap-12 text-xs">
+        <div>
+          <div className="h-12 border-b border-slate-900" />
+          <p className="mt-1 font-semibold uppercase">{name || "Proprietor"}</p>
+          <p>Sole proprietor</p>
+        </div>
+        <div>
+          <div className="h-12 border-b border-slate-900" />
+          <p className="mt-1 font-semibold uppercase">Date</p>
+        </div>
+      </div>
+    </div>
+  );
 }

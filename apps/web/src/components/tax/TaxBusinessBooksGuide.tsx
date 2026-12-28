@@ -14,7 +14,7 @@ import { parseAmount } from "@/lib/taxProfileDefaults";
 import type { TaxBooks, TaxState } from "@/lib/taxStorage";
 
 const BOOK_FIELDS: {
-  key: keyof Omit<TaxBooks, "ya">;
+  key: keyof Omit<TaxBooks, "ya" | "closing_bank_balance">;
   label: string;
   hint: string;
   example: string;
@@ -226,6 +226,24 @@ export function TaxBusinessBooksGuide({
               />
             </WizardField>
           ))}
+          <WizardField
+            label="Bank balance on 31 December, per bank statement (MYR)"
+            hint="Copy the closing balance from the December business bank statement. The statements compare it with the cash worked out from your books. Leave blank if you have not checked yet."
+            optional
+          >
+            <input
+              type="number"
+              step={0.01}
+              className={wizardInputClass}
+              value={books.closing_bank_balance ?? ""}
+              onChange={(e) =>
+                onBooks({
+                  closing_bank_balance:
+                    e.target.value.trim() === "" ? null : parseAmount(e.target.value),
+                })
+              }
+            />
+          </WizardField>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <button
@@ -396,6 +414,23 @@ export function TaxBusinessBooksGuide({
                 {formatRm(statements.balance_sheet.cash)}
               </dd>
             </div>
+            {books.closing_bank_balance != null ? (
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-600">Bank statement balance</dt>
+                <dd
+                  className={`font-medium ${
+                    Math.abs(books.closing_bank_balance - statements.balance_sheet.cash) < 0.005
+                      ? "text-emerald-700"
+                      : "text-amber-700"
+                  }`}
+                >
+                  {formatRm(books.closing_bank_balance)}
+                  {Math.abs(books.closing_bank_balance - statements.balance_sheet.cash) < 0.005
+                    ? " · agrees"
+                    : ` · differs by ${formatRm(books.closing_bank_balance - statements.balance_sheet.cash)}`}
+                </dd>
+              </div>
+            ) : null}
             <div className="flex justify-between gap-3">
               <dt className="text-slate-600">Closing assets</dt>
               <dd className="font-medium">

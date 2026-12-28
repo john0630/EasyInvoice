@@ -540,3 +540,127 @@ describe("buildStatementsPage", () => {
     expect(model.capitalPurchases).toBe(53000);
   });
 });
+
+describe("statement filing set", () => {
+  function formB(overrides: Partial<TaxState> = {}) {
+    const profile = emptyTaxProfile();
+    profile.full_name = "Amina";
+    profile.mykad_or_passport = "900101015555";
+    profile.tin = "IG123";
+    const year = emptyTaxYear();
+    year.has_business = true;
+    year.form = "B";
+    return emptyState({
+      profile,
+      years: [year],
+      books: [task4Books],
+      ledger: [line("business_income", 20000, "Sales", "bi-1"), line("business_expense", 5000, "Supplies", "be-1")],
+      ...overrides,
+    });
+  }
+
+  const cashBike: TaxAsset = {
+    id: "bike",
+    name: "Motorcycle",
+    asset_class: "motor_vehicle",
+    acquired_on: "2026-03-29",
+    cost: 53000,
+    ownership: "own_name",
+    paid_from: "personal",
+    vehicle: { commercial_licensed: false, condition: "used", registration_no: "VKM2712" },
+    financing: { type: "cash" },
+    small_value_claim: false,
+    depreciation: { method: "straight_line", useful_life_years: 5 },
+    opening_position: null,
+    disposal: null,
+    notes: "",
+  };
+  const bikeUse: UsageProfile = {
+    id: "bike-use",
+    name: "Motorcycle",
+    kind: "vehicle",
+    asset_id: "bike",
+    years: [
+      {
+        ya: 2026,
+        method: "declared",
+        business_pct: 80,
+        odometer_start: null,
+        odometer_end: null,
+        business_km: null,
+        basis_note: "",
+        vault_file_id: null,
+      },
+    ],
+  };
+
+  it("shows the trading name and identity number", () => {
+    const model = buildStatementsPage(formB(), { business: { name: "BC Tech Solutions (003286663-U)" } });
+    expect(model.pack?.tradingName).toBe("BC Tech Solutions (003286663-U)");
+    expect(model.pack?.identityNumber).toBe("900101015555");
+  });
+
+  it("keeps review notes out of the printed profit and loss and tax computation", () => {
+    const expense = line("business_expense", 53000, "self-billed SBI-0001", "be-sbi-1");
+    expense.source = "invoice_import";
+    expense.source_document_id = "sbi-1";
+    const model = buildStatementsPage(
+      formB({ ledger: [line("business_income", 20000, "Sales", "bi-1"), expense] }),
+      {
+        selfBilledInvoices: [
+          { id: "sbi-1", number: "SBI-0001", issue_date: "2026-03-29", supplier_name: "Seller", descriptions: ["Yamaha Tracer 9 GT"] },
+        ],
+      },
+    );
+    expect(model.pack?.complianceNotes.some((note) => note.includes("motor vehicle"))).toBe(true);
+    expect(model.pack?.profitAndLoss.some((row) => row.label.includes("motor vehicle"))).toBe(false);
+    expect(model.pack?.taxComputation.some((row) => row.label.includes("motor vehicle"))).toBe(false);
+  });
+
+  it("writes notes to the accounts, including depreciation lives and the bank check", () => {
+    const reconciled = buildStatementsPage(
+      formB({
+        assets: [cashBike],
+        usageProfiles: [bikeUse],
+        books: [{ ...task4Books, closing_bank_balance: 16000 }],
+      }),
+    );
+    const titles = reconciled.pack!.accountNotes.map((note) => note.title);
+    expect(titles).toEqual([
+      "Basis of preparation",
+      "Fixed assets and depreciation",
+      "Capital allowance",
+      "Private use",
+      "Capital introduced",
+      "Cash at bank",
+    ]);
+    const text = (title: string) => {
+      const note = reconciled.pack!.accountNotes.find((item) => item.title === title)!;
+      return [...note.paragraphs, ...(note.items ?? [])].join(" ");
+    };
+    expect(text("Fixed assets and depreciation")).toContain("Motor vehicles: 5 years");
+    expect(text("Private use")).toContain("Motorcycle: 80%");
+    expect(text("Capital introduced")).toContain("53,000.00");
+    expect(text("Cash at bank")).toContain("agrees with the bank statement");
+
+    const unreconciled = buildStatementsPage(formB());
+    const cash = unreconciled.pack!.accountNotes.find((note) => note.title === "Cash at bank")!;
+    expect(cash.paragraphs.join(" ")).toContain("has not been agreed to a bank statement");
+  });
+
+  it("writes a proprietor's declaration naming the taxpayer and business", () => {
+    const model = buildStatementsPage(formB(), { business: { name: "BC Tech Solutions" } });
+    const declaration = model.pack!.declaration.join(" ");
+    expect(declaration).toContain("Amina");
+    expect(declaration).toContain("900101015555");
+    expect(declaration).toContain("BC Tech Solutions");
+    expect(declaration).toContain("all income of the business");
+  });
+
+  it("mentions hire purchase interest only for financed assets", () => {
+    const model = buildStatementsPage(formB({ assets: [cashBike], usageProfiles: [bikeUse] }));
+    const notes = model.pack!.usage.map((row) => row.label).join(" ");
+    expect(notes).toContain("Also applied to capital allowance for Motorcycle.");
+    expect(notes).not.toContain("hire purchase");
+  });
+});

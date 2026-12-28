@@ -226,6 +226,31 @@ describe("cloud tax storage", () => {
     expect(loadTaxState().profile?.tin).toBe("IG123");
   });
 
+  it("maps the closing bank balance and keeps a missing one as null", async () => {
+    const booksRow = {
+      organization_id: ORG_ID,
+      opening_cash: "0",
+      opening_receivables: "0",
+      opening_payables: "0",
+      opening_assets: "0",
+      opening_capital: "0",
+      closing_receivables: "0",
+      closing_payables: "0",
+    };
+    mock.tables.tax_books = {
+      data: [
+        { ...booksRow, ya: 2026, closing_bank_balance: "22571.32" },
+        { ...booksRow, ya: 2025, closing_bank_balance: null },
+      ],
+      error: null,
+    };
+
+    const state = await hydrateTaxCloudState(ORG_ID);
+
+    expect(state.books.find((item) => item.ya === 2026)?.closing_bank_balance).toBe(22571.32);
+    expect(state.books.find((item) => item.ya === 2025)?.closing_bank_balance).toBeNull();
+  });
+
   it("throws and leaves the cache unchanged when a cloud save fails", async () => {
     await hydrateTaxCloudState(ORG_ID);
     mock.upsertError = { message: "write failed" };

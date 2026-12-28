@@ -17,8 +17,17 @@ import {
   packZipRoot,
   type PackZipProgress,
 } from "@/lib/taxPackZip";
+import { useAuth } from "@/hooks/useAuth";
+import { useDocumentOps } from "@/hooks/useDocument";
+import { useOrganization } from "@/hooks/useOrganization";
+import type { DbDocument } from "@/lib/supabase";
+import type { ReviewDocument } from "@/lib/taxStatementReview";
 import {
-  buildStatementsPage,
+  buildStatementsFiling,
+  currentReviewBusinesses,
+  toReviewDocument,
+} from "@/lib/taxStatementsFiling";
+import {
   statementsPdfDataFromModel,
   type StatementSelfBilledSource,
 } from "@/lib/taxStatements";
@@ -37,6 +46,7 @@ function buildDownloads(
   model: TaxPackModel,
   state: TaxState,
   selfBilledInvoices: StatementSelfBilledSource[],
+  loadReviewDocuments: () => Promise<ReviewDocument[] | null>,
 ): DownloadItem[] {
   const computation = model.computation;
   if (!computation) return [];
@@ -130,9 +140,13 @@ function buildDownloads(
       description: "Profit and loss, balance sheet, and capital allowance",
       filename: `form-b-statements-${model.ya}.pdf`,
       render: async () => {
-        const data = statementsPdfDataFromModel(
-          buildStatementsPage(state, { selfBilledInvoices }),
-        );
+        const { model: statementsModel, review } = buildStatementsFiling({
+          state,
+          docs: await loadReviewDocuments(),
+          selfBilledInvoices,
+          ...currentReviewBusinesses(),
+        });
+        const data = statementsPdfDataFromModel(statementsModel, review);
         if (!data) throw new Error("Statements are not available");
         return renderPdfDocumentBlob(getTaxStatementsPdfDocument(data));
       },
@@ -220,10 +234,19 @@ export function PackDownloads({
   state: TaxState;
   selfBilledInvoices: StatementSelfBilledSource[];
 }) {
+  const { user } = useAuth();
+  const { orgId, settings } = useOrganization(user?.id);
+  const { listDocuments } = useDocumentOps(orgId, settings);
   const [downloading, setDownloading] = useState<string | null>(null);
   const [zipProgress, setZipProgress] = useState<PackZipProgress | null>(null);
   const canDownload = model.ready && model.computation != null;
-  const items = canDownload ? buildDownloads(model, state, selfBilledInvoices) : [];
+  const loadReviewDocuments = () =>
+    listDocuments()
+      .then((rows) => (rows as DbDocument[]).map(toReviewDocument))
+      .catch(() => null);
+  const items = canDownload
+    ? buildDownloads(model, state, selfBilledInvoices, loadReviewDocuments)
+    : [];
   const evidenceCount = model.evidenceIndex.groups.reduce(
     (sum, group) => sum + group.files.length,
     0,

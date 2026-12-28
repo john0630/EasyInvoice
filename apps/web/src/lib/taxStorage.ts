@@ -135,6 +135,8 @@ export type TaxBooks = {
   opening_capital: number;
   closing_receivables: number;
   closing_payables: number;
+  /** Balance on the 31 December bank statement; null when not entered. */
+  closing_bank_balance?: number | null;
 };
 
 export type TaxState = {
@@ -362,6 +364,7 @@ function mapBooks(row: Record<string, unknown>): TaxBooks {
     opening_capital: asNumber(row.opening_capital),
     closing_receivables: asNumber(row.closing_receivables),
     closing_payables: asNumber(row.closing_payables),
+    closing_bank_balance: asNullableNumber(row.closing_bank_balance),
   };
 }
 

@@ -6,7 +6,10 @@ import {
   resolveTaxForm,
   splitLine,
   usageYearPct,
+  type MissedClaimFinding,
+  type PackReadinessResult,
   type StatementResult,
+  type TaxAsset,
   type TaxComputationResult,
   type TaxForm,
   type UsageProfile,
@@ -15,6 +18,7 @@ import { ASSET_CLASS_STATEMENT_LABELS, profileKindLabel } from "./taxAssetLabels
 import type { BusinessYear, CapitalAllowanceSource } from "./taxBusinessYear";
 import { buildYaTaxContext, reliefLabel } from "./taxDashboard";
 import { DEFAULT_YA, emptyTaxYear } from "./taxProfileDefaults";
+import type { SubmissionReview } from "./taxStatementReview";
 import type { TaxBooks, TaxLedgerLine, TaxState, TaxYearFile } from "./taxStorage";
 
 export type ExpenseCategoryRow = {
@@ -40,6 +44,14 @@ export type SelfBilledExpenseScheduleRow = {
 
 export type StatementBuildSources = {
   selfBilledInvoices?: StatementSelfBilledSource[];
+  /** The business these statements are for, shown as the trading name. */
+  business?: { name: string } | null;
+};
+
+export type AccountNote = {
+  title: string;
+  paragraphs: string[];
+  items?: string[];
 };
 
 export type StatementLineKind =
@@ -78,6 +90,8 @@ export type TrialBalance = {
 
 export type StatementPack = {
   entityName: string;
+  tradingName: string;
+  identityNumber: string;
   tin: string;
   ya: number;
   basisPeriod: string;
@@ -94,6 +108,8 @@ export type StatementPack = {
   usage: StatementLine[];
   selfBilledExpenses: SelfBilledExpenseScheduleRow[];
   complianceNotes: string[];
+  accountNotes: AccountNote[];
+  declaration: string[];
 };
 
 export type StatementsPageModel = {
@@ -115,6 +131,8 @@ export type StatementsPageModel = {
   businessYear: BusinessYear | null;
   employmentIncome: number;
   otherIncome: number;
+  readiness: PackReadinessResult;
+  missedClaimFindings: MissedClaimFinding[];
 };
 
 const EMPTY_BOOKS: TaxBooks = {
@@ -1123,10 +1141,128 @@ function buildUsage(state: TaxState, ledger: TaxLedgerLine[]): StatementLine[] {
       lines.push(line("PRIVATE SHARE TO DRAWINGS", round2(gross - business), "subtotal", null, 1));
     }
     if (asset) {
-      lines.push(line(`Also applied to capital allowance and hire purchase interest for ${asset.name}.`, null, "note"));
+      const applied =
+        asset.financing.type === "cash"
+          ? "capital allowance"
+          : "capital allowance and hire purchase interest";
+      lines.push(line(`Also applied to ${applied} for ${asset.name}.`, null, "note"));
     }
   }
   return lines;
+}
+
+function sentenceCase(label: string): string {
+  const lower = label.toLowerCase();
+  return lower.charAt(0).toUpperCase() + lower.slice(1);
+}
+
+function rmAmount(amount: number): string {
+  return amount < 0 ? `-RM${formatStatementAmount(-amount)}` : `RM${formatStatementAmount(amount)}`;
+}
+
+function buildAccountNotes(input: {
+  state: TaxState;
+  books: TaxBooks;
+  statements: StatementResult;
+  businessYear: BusinessYear;
+}): AccountNote[] {
+  const { state, books, statements, businessYear } = input;
+  const ya = DEFAULT_YA;
+  const notes: AccountNote[] = [
+    {
+      title: "Basis of preparation",
+      paragraphs: [
+        `These are the unaudited accounts of a sole proprietorship for the year ended 31 December ${ya}, prepared from the business ledger under the historical cost convention.`,
+        "Sales are recorded on the date of the invoice or receipt. Amounts still owed by customers or to suppliers at the year end are shown as trade debtors and trade creditors.",
+        "Expenses show the business share of each cost. The private share is treated as drawings.",
+      ],
+    },
+  ];
+
+  const lives = new Map<TaxAsset["asset_class"], Set<number>>();
+  for (const row of businessYear.assets.rows) {
+    const set = lives.get(row.asset.asset_class) ?? new Set<number>();
+    set.add(row.asset.depreciation.useful_life_years);
+    lives.set(row.asset.asset_class, set);
+  }
+  if (businessYear.assets.by_class.length > 0) {
+    notes.push({
+      title: "Fixed assets and depreciation",
+      paragraphs: [
+        "Fixed assets are stated at cost less accumulated depreciation. Depreciation is charged on a straight-line basis by month, from the month of acquisition, over the useful life of each asset:",
+      ],
+      items: businessYear.assets.by_class.map((row) => {
+        const years = [...(lives.get(row.asset_class) ?? [])].sort((a, b) => a - b);
+        return `${sentenceCase(ASSET_CLASS_STATEMENT_LABELS[row.asset_class])}: ${years.join(" or ")} years`;
+      }),
+    });
+  }
+
+  if (businessYear.assets.rows.length > 0 || businessYear.capitalAllowance > 0) {
+    notes.push({
+      title: "Capital allowance",
+      paragraphs: [
+        "Depreciation is not deductible for tax. It is added back in the tax computation and replaced by capital allowance under Schedule 3 of the Income Tax Act 1967, restricted to the business share of each asset.",
+        "Capital allowance cannot create or increase a business loss. Any amount not absorbed is carried forward to the following year for the same business.",
+      ],
+    });
+  }
+
+  const shared = state.usageProfiles.flatMap((profile) => {
+    const entry = profile.years.find((item) => item.ya === ya);
+    const usage = profileUsage(profile, ya);
+    if (!entry && !profile.asset_id) return [];
+    if (usage.pct >= 100) return [];
+    const basis =
+      entry?.method === "odometer" ? "from the odometer log" : usage.confirmed ? "declared" : "not confirmed for this year";
+    return [`${profile.name}: ${pctLabel(usage.pct)} business use (${basis})`];
+  });
+  if (shared.length > 0) {
+    notes.push({
+      title: "Private use",
+      paragraphs: [
+        "Some assets and costs are used partly for private purposes. Only the business share of running costs and capital allowance is claimed:",
+      ],
+      items: shared,
+    });
+  }
+
+  const introduced = statements.capital_account.capital_introduced;
+  if (introduced !== 0) {
+    notes.push({
+      title: "Capital introduced",
+      paragraphs: [
+        `Capital introduced of ${rmAmount(introduced)} is money and assets the proprietor put into the business during the year, including assets paid for from personal funds.`,
+      ],
+    });
+  }
+
+  const cash = statements.balance_sheet.cash;
+  const bank = books.closing_bank_balance;
+  let cashNote: string;
+  if (bank == null) {
+    cashNote = `Cash at bank of ${rmAmount(cash)} is worked out from the books and has not been agreed to a bank statement.`;
+  } else if (Math.abs(bank - cash) < 0.005) {
+    cashNote = `Cash at bank of ${rmAmount(cash)} agrees with the bank statement balance at 31 December ${ya}.`;
+  } else {
+    cashNote = `Cash at bank per the books is ${rmAmount(cash)}; the bank statement at 31 December ${ya} shows ${rmAmount(bank)}. The difference of ${rmAmount(Math.abs(round2(bank - cash)))} is not reconciled.`;
+  }
+  notes.push({ title: "Cash at bank", paragraphs: [cashNote] });
+  return notes;
+}
+
+function buildDeclaration(input: {
+  name: string;
+  identityNumber: string;
+  tradingName: string;
+}): string[] {
+  const who = input.name || "the proprietor";
+  const id = input.identityNumber ? ` (identity no. ${input.identityNumber})` : "";
+  return [
+    `I, ${who}${id}, am the sole proprietor of ${input.tradingName || "the business"}.`,
+    `I declare that the accounts for the year ended 31 December ${DEFAULT_YA} in this file are true and complete to the best of my knowledge, that they include all income of the business, and that the expenses claimed were incurred wholly and exclusively in producing that income.`,
+    "I have kept the records and receipts that support these accounts and will keep them for seven years.",
+  ];
 }
 
 export function buildStatementPack(
@@ -1168,6 +1304,8 @@ export function buildStatementsPage(
       businessYear: null,
       employmentIncome: context.employmentIncome,
       otherIncome: context.otherIncome,
+      readiness: context.readiness,
+      missedClaimFindings: context.missedClaims.findings,
     };
   }
 
@@ -1197,6 +1335,8 @@ export function buildStatementsPage(
     businessYear,
     employmentIncome: context.employmentIncome,
     otherIncome: context.otherIncome,
+    readiness: context.readiness,
+    missedClaimFindings: context.missedClaims.findings,
   };
   const selfBilledExpenses = selfBilledExpenseSchedule(state.ledger, invoices);
   const complianceNotes = [
@@ -1215,13 +1355,13 @@ export function buildStatementsPage(
     employmentIncome: context.employmentIncome,
     otherIncome: context.otherIncome,
   });
-  for (const note of complianceNotes) {
-    profitAndLoss.push(line(note, null, "note"));
-    taxComputation.push(line(note, null, "note"));
-  }
+  const tradingName = sources.business?.name?.trim() ?? "";
+  const identityNumber = state.profile?.mykad_or_passport ?? "";
 
   model.pack = {
     entityName: taxpayerName || "SOLE PROPRIETOR",
+    tradingName,
+    identityNumber,
     tin,
     ya: DEFAULT_YA,
     basisPeriod: `1 JANUARY ${DEFAULT_YA} TO 31 DECEMBER ${DEFAULT_YA}`,
@@ -1246,11 +1386,17 @@ export function buildStatementsPage(
     usage: buildUsage(state, state.ledger),
     selfBilledExpenses,
     complianceNotes,
+    accountNotes: buildAccountNotes({ state, books, statements, businessYear }),
+    declaration: buildDeclaration({ name: taxpayerName, identityNumber, tradingName }),
   };
   return model;
 }
 
-export function statementsPdfDataFromModel(model: StatementsPageModel) {
+/** Without a review the PDF is always marked as a draft. */
+export function statementsPdfDataFromModel(
+  model: StatementsPageModel,
+  review?: Pick<SubmissionReview, "ready" | "blocking" | "warnings">,
+) {
   if (!model.pack || !model.statements) return null;
   return {
     ya: model.ya,
@@ -1260,5 +1406,10 @@ export function statementsPdfDataFromModel(model: StatementsPageModel) {
     pack: model.pack,
     balanced: model.statements.balance_sheet.balanced,
     difference: model.statements.balance_sheet.difference,
+    draft: !review?.ready,
+    outstanding: review
+      ? review.blocking.map((item) => item.message)
+      : ["The submission review has not been run for this download."],
+    toCheck: review ? review.warnings.map((item) => item.message) : [],
   };
 }

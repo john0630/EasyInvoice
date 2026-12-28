@@ -97,6 +97,7 @@ export function emptyTaxBooks(ya = DEFAULT_YA): TaxBooks {
     opening_capital: 0,
     closing_receivables: 0,
     closing_payables: 0,
+    closing_bank_balance: null,
   };
 }
 

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Document, Page, Text, View, StyleSheet } from "@react-pdf/renderer";
 
 export type StatementPdfLine = {
@@ -48,6 +49,10 @@ export type StatementPackPdf = {
     amount: number;
   }[];
   complianceNotes: string[];
+  tradingName: string;
+  identityNumber: string;
+  accountNotes: { title: string; paragraphs: string[]; items?: string[] }[];
+  declaration: string[];
 };
 
 export type TaxStatementsPdfData = {
@@ -58,12 +63,18 @@ export type TaxStatementsPdfData = {
   pack: StatementPackPdf;
   balanced: boolean;
   difference: number;
+  /** Every page carries a draft banner while anything blocks filing. */
+  draft: boolean;
+  outstanding: string[];
+  toCheck: string[];
 };
+
+export const DRAFT_BANNER = "DRAFT – NOT FOR SUBMISSION";
 
 const styles = StyleSheet.create({
   page: {
     paddingTop: 36,
-    paddingBottom: 36,
+    paddingBottom: 48,
     paddingHorizontal: 40,
     fontSize: 9,
     fontFamily: "Helvetica",
@@ -152,6 +163,57 @@ const styles = StyleSheet.create({
     fontFamily: "Helvetica-Bold",
     fontSize: 7,
   },
+  draftBanner: {
+    position: "absolute",
+    top: 12,
+    left: 40,
+    right: 40,
+    paddingVertical: 3,
+    backgroundColor: "#fde8e8",
+    color: "#b91c1c",
+    fontFamily: "Helvetica-Bold",
+    fontSize: 8,
+    textAlign: "center",
+    letterSpacing: 1,
+  },
+  pageFooter: {
+    position: "absolute",
+    bottom: 20,
+    left: 40,
+    right: 40,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    fontSize: 7,
+    color: "#666",
+  },
+  coverTitle: {
+    fontSize: 16,
+    fontFamily: "Helvetica-Bold",
+    textAlign: "center",
+    marginTop: 60,
+  },
+  coverSubtitle: { fontSize: 10, textAlign: "center", marginTop: 6, color: "#444" },
+  coverTable: { marginTop: 36, borderTopWidth: 1, borderColor: "#111" },
+  coverRow: {
+    flexDirection: "row",
+    paddingVertical: 4,
+    borderBottomWidth: 0.5,
+    borderColor: "#bbb",
+  },
+  coverLabel: { width: 150, color: "#444" },
+  coverValue: { flex: 1, fontFamily: "Helvetica-Bold" },
+  contentsTitle: { marginTop: 28, marginBottom: 4, fontFamily: "Helvetica-Bold", fontSize: 9 },
+  contentsItem: { paddingVertical: 1.5 },
+  statusBox: { marginTop: 24, padding: 8, borderWidth: 1 },
+  statusTitle: { fontFamily: "Helvetica-Bold", fontSize: 9, marginBottom: 4 },
+  listItem: { flexDirection: "row", paddingVertical: 1.5 },
+  listBullet: { width: 12 },
+  listText: { flex: 1 },
+  noteTitle: { marginTop: 12, marginBottom: 3, fontFamily: "Helvetica-Bold", fontSize: 9 },
+  paragraph: { marginBottom: 4, lineHeight: 1.4 },
+  signatureRow: { flexDirection: "row", marginTop: 48 },
+  signatureBlock: { flex: 1, borderTopWidth: 1, borderColor: "#111", paddingTop: 4 },
+  signatureSpacer: { width: 40 },
 });
 
 function formatAmount(amount: number | null, blankZero = false): string {
@@ -176,6 +238,9 @@ function Header({
   return (
     <View>
       <Text style={styles.entity}>{pack.entityName}</Text>
+      {pack.tradingName ? (
+        <Text style={styles.tin}>TRADING AS {pack.tradingName.toUpperCase()}</Text>
+      ) : null}
       {pack.tin ? <Text style={styles.tin}>TAX FILE NO: {pack.tin}</Text> : null}
       <Text style={styles.title}>{title}</Text>
       {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : <View style={{ marginBottom: 14 }} />}
@@ -251,10 +316,169 @@ function StatementRows({
   );
 }
 
-function TrialBalancePage({ pack }: { pack: StatementPackPdf }) {
+function StatementPage({
+  data,
+  children,
+}: {
+  data: TaxStatementsPdfData;
+  children: ReactNode;
+}) {
+  return (
+    <Page size="A4" style={styles.page} wrap>
+      {data.draft ? (
+        <Text style={styles.draftBanner} fixed>
+          {DRAFT_BANNER}
+        </Text>
+      ) : null}
+      {children}
+      <View style={styles.pageFooter} fixed>
+        <Text>
+          {data.taxpayerName || data.pack.entityName} · YA {data.ya}
+          {data.draft ? " · DRAFT" : ""}
+        </Text>
+        <Text
+          render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`}
+        />
+      </View>
+    </Page>
+  );
+}
+
+function BulletList({ items, bullet = "•" }: { items: string[]; bullet?: string }) {
+  return (
+    <View>
+      {items.map((item, index) => (
+        <View key={`${item}-${index}`} style={styles.listItem} wrap={false}>
+          <Text style={styles.listBullet}>{bullet === "#" ? `${index + 1}.` : bullet}</Text>
+          <Text style={styles.listText}>{item}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function CoverPage({ data, contents }: { data: TaxStatementsPdfData; contents: string[] }) {
+  const pack = data.pack;
+  const rows: [string, string][] = [
+    ["Taxpayer", data.taxpayerName || pack.entityName],
+    ["Trading as", pack.tradingName || "—"],
+    ["Identity number", pack.identityNumber || "—"],
+    ["Tax file number", pack.tin || "—"],
+    ["Year of assessment", String(pack.ya)],
+    ["Basis period", pack.basisPeriod],
+    ["Currency", data.currency],
+  ];
+  return (
+    <StatementPage data={data}>
+      <Text style={styles.coverTitle}>Financial statements and tax computation</Text>
+      <Text style={styles.coverSubtitle}>
+        Form B · Year of assessment {pack.ya} · For the year ending {pack.periodEnd}
+      </Text>
+      <View style={styles.coverTable}>
+        {rows.map(([label, value]) => (
+          <View key={label} style={styles.coverRow}>
+            <Text style={styles.coverLabel}>{label}</Text>
+            <Text style={styles.coverValue}>{value}</Text>
+          </View>
+        ))}
+      </View>
+
+      <Text style={styles.contentsTitle}>Contents</Text>
+      {contents.map((item, index) => (
+        <Text key={item} style={styles.contentsItem}>
+          {index + 1}. {item}
+        </Text>
+      ))}
+
+      {data.draft ? (
+        <View style={[styles.statusBox, { borderColor: "#b91c1c" }]}>
+          <Text style={[styles.statusTitle, { color: "#b91c1c" }]}>
+            Draft: not ready to file
+          </Text>
+          {data.outstanding.length > 0 ? (
+            <>
+              <Text style={styles.paragraph}>Resolve these before filing:</Text>
+              <BulletList items={data.outstanding} bullet="#" />
+            </>
+          ) : null}
+          {data.toCheck.length > 0 ? (
+            <>
+              <Text style={[styles.paragraph, { marginTop: 6 }]}>Also check:</Text>
+              <BulletList items={data.toCheck} />
+            </>
+          ) : null}
+        </View>
+      ) : (
+        <View style={[styles.statusBox, { borderColor: "#15803d" }]}>
+          <Text style={[styles.statusTitle, { color: "#15803d" }]}>Prepared for filing</Text>
+          <Text style={styles.paragraph}>
+            The submission review found nothing blocking. Sign the declaration
+            before filing and keep this set with the supporting records.
+          </Text>
+        </View>
+      )}
+    </StatementPage>
+  );
+}
+
+function NotesPage({ data }: { data: TaxStatementsPdfData }) {
+  const pack = data.pack;
+  return (
+    <StatementPage data={data}>
+      <Header
+        pack={pack}
+        title="Notes to the accounts"
+        subtitle={`For the year ending ${pack.periodEnd}`}
+      />
+      {pack.accountNotes.map((note, index) => (
+        <View key={note.title}>
+          <Text style={styles.noteTitle} minPresenceAhead={40}>
+            {index + 1}. {note.title}
+          </Text>
+          {note.paragraphs.map((paragraph) => (
+            <Text key={paragraph} style={styles.paragraph}>
+              {paragraph}
+            </Text>
+          ))}
+          {note.items && note.items.length > 0 ? <BulletList items={note.items} /> : null}
+        </View>
+      ))}
+    </StatementPage>
+  );
+}
+
+function DeclarationPage({ data }: { data: TaxStatementsPdfData }) {
+  const pack = data.pack;
+  return (
+    <StatementPage data={data}>
+      <Header pack={pack} title="Declaration by the taxpayer" />
+      {pack.declaration.map((paragraph) => (
+        <Text key={paragraph} style={styles.paragraph}>
+          {paragraph}
+        </Text>
+      ))}
+      <View style={styles.signatureRow} wrap={false}>
+        <View style={styles.signatureBlock}>
+          <Text>Signature</Text>
+          <Text style={{ marginTop: 2, fontFamily: "Helvetica-Bold" }}>
+            {data.taxpayerName || pack.entityName}
+          </Text>
+          {pack.identityNumber ? <Text>{pack.identityNumber}</Text> : null}
+        </View>
+        <View style={styles.signatureSpacer} />
+        <View style={styles.signatureBlock}>
+          <Text>Date</Text>
+        </View>
+      </View>
+    </StatementPage>
+  );
+}
+
+function TrialBalancePage({ data }: { data: TaxStatementsPdfData }) {
+  const pack = data.pack;
   const tb = pack.trialBalance;
   return (
-    <Page size="A4" style={styles.page}>
+    <StatementPage data={data}>
       <Header pack={pack} title={`Trial balance — as at ${pack.periodEnd}`} />
       <View style={styles.tbHeader}>
         <Text style={styles.tbCode}>A/C No.</Text>
@@ -289,16 +513,32 @@ function TrialBalancePage({ pack }: { pack: StatementPackPdf }) {
           ? " Year-to-date debit and credit totals agree."
           : " Year-to-date debit and credit totals do not agree."}
       </Text>
-    </Page>
+    </StatementPage>
   );
 }
 
 export function TaxStatementsPdf({ data }: { data: TaxStatementsPdfData }) {
   const pack = data.pack;
+  const contents = [
+    "Trading and profit & loss account",
+    "Balance sheet",
+    "Capital account",
+    "Trial balance",
+    `Tax computation for YA ${pack.ya}`,
+    pack.selfBilledExpenses.length > 0 ? "Self-billed expense schedule" : null,
+    "Fixed asset listing",
+    pack.hirePurchase && pack.hirePurchase.length > 0 ? "Hire purchase schedule" : null,
+    pack.usage && pack.usage.length > 0 ? "Business use schedule" : null,
+    "Schedule CA (capital allowance)",
+    pack.accountNotes.length > 0 ? "Notes to the accounts" : null,
+    "Declaration by the taxpayer",
+  ].filter((item): item is string => item != null);
 
   return (
     <Document>
-      <Page size="A4" style={styles.page}>
+      <CoverPage data={data} contents={contents} />
+
+      <StatementPage data={data}>
         <Header
           pack={pack}
           title="Trading and profit & loss account"
@@ -312,9 +552,9 @@ export function TaxStatementsPdf({ data }: { data: TaxStatementsPdfData }) {
           Employment income is excluded from the business profit and loss.
           Unaudited management accounts prepared from the cash books.
         </Text>
-      </Page>
+      </StatementPage>
 
-      <Page size="A4" style={styles.page}>
+      <StatementPage data={data}>
         <Header
           pack={pack}
           title="Balance sheet"
@@ -331,9 +571,9 @@ export function TaxStatementsPdf({ data }: { data: TaxStatementsPdfData }) {
             ? ""
             : ` Balance sheet difference: ${formatAmount(data.difference)}.`}
         </Text>
-      </Page>
+      </StatementPage>
 
-      <Page size="A4" style={styles.page}>
+      <StatementPage data={data}>
         <Header
           pack={pack}
           title="Capital account"
@@ -343,11 +583,11 @@ export function TaxStatementsPdf({ data }: { data: TaxStatementsPdfData }) {
           lines={pack.capitalAccount}
           currentLabel="YEAR TO DATE RM"
         />
-      </Page>
+      </StatementPage>
 
-      <TrialBalancePage pack={pack} />
+      <TrialBalancePage data={data} />
 
-      <Page size="A4" style={styles.page}>
+      <StatementPage data={data}>
         <Header
           pack={pack}
           title={`Tax computation for YA ${pack.ya}`}
@@ -357,10 +597,10 @@ export function TaxStatementsPdf({ data }: { data: TaxStatementsPdfData }) {
         <Text style={styles.footer}>
           Working papers for Form B. This is not a licensed tax-agent opinion.
         </Text>
-      </Page>
+      </StatementPage>
 
       {pack.selfBilledExpenses.length > 0 ? (
-        <Page size="A4" style={styles.page}>
+        <StatementPage data={data}>
           <Header
             pack={pack}
             title="Self-billed expense schedule"
@@ -398,40 +638,40 @@ export function TaxStatementsPdf({ data }: { data: TaxStatementsPdfData }) {
             supplier and description. The profit and loss account shows the
             description only.
           </Text>
-        </Page>
+        </StatementPage>
       ) : null}
 
-      <Page size="A4" style={styles.page} wrap>
+      <StatementPage data={data}>
         <Header pack={pack} title={`Fixed asset listing for year ${pack.ya}`} />
         <StatementRows
           lines={pack.fixedAssets}
           currentLabel="NET BOOK VALUE RM"
         />
-      </Page>
+      </StatementPage>
 
       {pack.hirePurchase && pack.hirePurchase.length > 0 ? (
-        <Page size="A4" style={styles.page} wrap>
+        <StatementPage data={data}>
           <Header
             pack={pack}
             title="Hire purchase schedule"
             subtitle={`For the year ending ${pack.periodEnd}`}
           />
           <StatementRows lines={pack.hirePurchase} currentLabel="RM" />
-        </Page>
+        </StatementPage>
       ) : null}
 
       {pack.usage && pack.usage.length > 0 ? (
-        <Page size="A4" style={styles.page} wrap>
+        <StatementPage data={data}>
           <Header
             pack={pack}
             title="Business use schedule"
             subtitle={`For the year ending ${pack.periodEnd}`}
           />
           <StatementRows lines={pack.usage} currentLabel="RM" />
-        </Page>
+        </StatementPage>
       ) : null}
 
-      <Page size="A4" style={styles.page} wrap>
+      <StatementPage data={data}>
         <Header
           pack={pack}
           title="Schedule CA"
@@ -445,7 +685,11 @@ export function TaxStatementsPdf({ data }: { data: TaxStatementsPdfData }) {
           Working papers for Form B. These statements are not a statutory audit
           opinion.
         </Text>
-      </Page>
+      </StatementPage>
+
+      {pack.accountNotes.length > 0 ? <NotesPage data={data} /> : null}
+
+      <DeclarationPage data={data} />
     </Document>
   );
 }
