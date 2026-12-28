@@ -43,22 +43,30 @@ export type ReviewGroups = {
   unreviewed: BankLineRecord[];
 };
 
+export type ReviewStatus = "needsInput" | "lowConfidence" | "ready";
+
+/** Where a pending line sits in the review queue; lines not reviewed yet need input. */
+export function reviewStatus(line: BankLineRecord): ReviewStatus {
+  const proposal = line.proposal;
+  if (!proposal || proposal.action === "needs_input" || proposal.question) return "needsInput";
+  if (
+    proposal.confidence === "high" ||
+    proposal.origin === "rule" ||
+    proposal.origin === "builtin" ||
+    (proposal.origin === "invoice" && proposal.confidence !== "low")
+  ) {
+    return "ready";
+  }
+  return "lowConfidence";
+}
+
 /** Pending lines grouped the way the review queue shows them. */
 export function groupReviewLines(lines: BankLineRecord[]): ReviewGroups {
   const groups: ReviewGroups = { needsInput: [], lowConfidence: [], ready: [], unreviewed: [] };
   for (const line of lines) {
     if (line.status !== "pending") continue;
-    const proposal = line.proposal;
-    if (!proposal) groups.unreviewed.push(line);
-    else if (proposal.action === "needs_input" || proposal.question) groups.needsInput.push(line);
-    else if (
-      proposal.confidence === "high" ||
-      proposal.origin === "rule" ||
-      proposal.origin === "builtin" ||
-      (proposal.origin === "invoice" && proposal.confidence !== "low")
-    ) {
-      groups.ready.push(line);
-    } else groups.lowConfidence.push(line);
+    if (!line.proposal) groups.unreviewed.push(line);
+    else groups[reviewStatus(line)].push(line);
   }
   const byDate = (a: BankLineRecord, b: BankLineRecord) =>
     a.date.localeCompare(b.date) || a.seq - b.seq;

@@ -3,6 +3,16 @@ import type { UsageProfile } from "@yisuan/tax";
 import { formatRm } from "@/lib/taxDashboard";
 import type { TaxLedgerLine } from "@/lib/taxStorage";
 import { groupReviewLines, samePayeeLines } from "@/lib/bank/bankPage";
+import {
+  arrangeReviewLines,
+  DEFAULT_REVIEW_VIEW,
+  filterReviewLines,
+  type ReviewDirection,
+  type ReviewGroupBy,
+  type ReviewSection,
+  type ReviewSortBy,
+  type ReviewView,
+} from "@/lib/bank/reviewView";
 import type { OpenDocument } from "@/lib/bank/invoiceMatch";
 import type { BankLineRecord, PayeeRule, Proposal } from "@/lib/bank/types";
 import type { RememberOption, ReviewProgress } from "@/hooks/useBankAccountant";
@@ -46,12 +56,14 @@ function Group({
   run,
   selected,
   onSelect,
+  collapsible = false,
   action,
 }: {
   title: string;
   hint: string;
   lines: BankLineRecord[];
   allLines: BankLineRecord[];
+  collapsible?: boolean;
   rowProps: { documents: OpenDocument[]; ledger: TaxLedgerLine[]; profiles: UsageProfile[]; ya: number };
   handlers: Handlers;
   busyId: string | null;
@@ -60,6 +72,7 @@ function Group({
   onSelect: (ids: string[], selected: boolean) => void;
   action?: ReactNode;
 }) {
+  const [collapsed, setCollapsed] = useState(false);
   if (lines.length === 0) return null;
   const allSelected = lines.every((line) => selected.has(line.id));
   return (
@@ -76,13 +89,29 @@ function Group({
           />
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
-              {title} <span className="font-normal text-slate-500">({lines.length})</span>
+              {collapsible ? (
+                <button
+                  type="button"
+                  aria-expanded={!collapsed}
+                  onClick={() => setCollapsed((value) => !value)}
+                  className="inline-flex items-center gap-1.5 text-left hover:underline"
+                >
+                  <span aria-hidden className="inline-block w-3 text-slate-400">
+                    {collapsed ? "▸" : "▾"}
+                  </span>
+                  {title}
+                </button>
+              ) : (
+                title
+              )}{" "}
+              <span className="font-normal text-slate-500">({lines.length})</span>
             </h3>
             <p className="text-xs text-slate-500">{hint}</p>
           </div>
         </div>
         {action}
       </div>
+      {collapsed ? null : (
       <ul className="space-y-2">
         {lines.map((line) => {
           const aiState = aiStateOf(run, line.id);
@@ -103,7 +132,136 @@ function Group({
           );
         })}
       </ul>
+      )}
     </section>
+  );
+}
+
+const VIEW_STORAGE_KEY = "yisuan-bank-review-view";
+
+function loadReviewView(): ReviewView {
+  try {
+    const saved = JSON.parse(localStorage.getItem(VIEW_STORAGE_KEY) ?? "{}") as Partial<ReviewView>;
+    return {
+      ...DEFAULT_REVIEW_VIEW,
+      groupBy: GROUP_OPTIONS.find((option) => option.value === saved.groupBy)?.value ?? DEFAULT_REVIEW_VIEW.groupBy,
+      sortBy: SORT_OPTIONS.find((option) => option.value === saved.sortBy)?.value ?? DEFAULT_REVIEW_VIEW.sortBy,
+    };
+  } catch {
+    return DEFAULT_REVIEW_VIEW;
+  }
+}
+
+function saveReviewView(view: ReviewView) {
+  try {
+    localStorage.setItem(VIEW_STORAGE_KEY, JSON.stringify({ groupBy: view.groupBy, sortBy: view.sortBy }));
+  } catch {
+    // The view simply resets next time.
+  }
+}
+
+function sectionSummary(section: ReviewSection): string {
+  const parts: string[] = [];
+  if (section.totalIn > 0) parts.push(`In ${formatRm(section.totalIn)}`);
+  if (section.totalOut > 0) parts.push(`Out ${formatRm(section.totalOut)}`);
+  if (section.needsInput > 0) parts.push(`${section.needsInput} need${section.needsInput === 1 ? "s" : ""} your input`);
+  if (section.ready.length > 0) parts.push(`${section.ready.length} ready`);
+  return parts.join(" · ");
+}
+
+const GROUP_OPTIONS: Array<{ value: ReviewGroupBy; label: string }> = [
+  { value: "status", label: "Status" },
+  { value: "payee", label: "Payee" },
+  { value: "month", label: "Month" },
+  { value: "none", label: "No grouping" },
+];
+
+const SORT_OPTIONS: Array<{ value: ReviewSortBy; label: string }> = [
+  { value: "date_asc", label: "Date, oldest first" },
+  { value: "date_desc", label: "Date, newest first" },
+  { value: "amount_desc", label: "Amount, largest first" },
+  { value: "amount_asc", label: "Amount, smallest first" },
+  { value: "payee", label: "Payee, A to Z" },
+];
+
+const DIRECTION_OPTIONS: Array<{ value: ReviewDirection; label: string }> = [
+  { value: "all", label: "All" },
+  { value: "in", label: "Money in" },
+  { value: "out", label: "Money out" },
+];
+
+function ReviewToolbar({
+  view,
+  shown,
+  total,
+  onChange,
+}: {
+  view: ReviewView;
+  shown: number;
+  total: number;
+  onChange: (patch: Partial<ReviewView>) => void;
+}) {
+  const selectClass =
+    "rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm text-slate-800 focus:border-brand focus:outline-none";
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+      <input
+        type="search"
+        aria-label="Search bank lines"
+        placeholder="Search payee, details or amount"
+        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 focus:border-brand focus:outline-none sm:w-64"
+        value={view.search}
+        onChange={(event) => onChange({ search: event.target.value })}
+      />
+      <label className="inline-flex items-center gap-1.5 text-slate-600">
+        Group by
+        <select
+          className={selectClass}
+          value={view.groupBy}
+          onChange={(event) => onChange({ groupBy: event.target.value as ReviewGroupBy })}
+        >
+          {GROUP_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="inline-flex items-center gap-1.5 text-slate-600">
+        Sort
+        <select
+          className={selectClass}
+          value={view.sortBy}
+          onChange={(event) => onChange({ sortBy: event.target.value as ReviewSortBy })}
+        >
+          {SORT_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div role="group" aria-label="Money in or out" className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
+        {DIRECTION_OPTIONS.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={view.direction === option.value}
+            onClick={() => onChange({ direction: option.value })}
+            className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+              view.direction === option.value ? "bg-slate-800 text-white" : "text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+      {shown < total ? (
+        <span className="text-xs text-slate-500">
+          Showing {shown} of {total}
+        </span>
+      ) : null}
+    </div>
   );
 }
 
@@ -146,7 +304,16 @@ export function BankReviewTab({
   const [showDone, setShowDone] = useState(false);
   const [showRules, setShowRules] = useState(false);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
+  const [view, setView] = useState<ReviewView>(loadReviewView);
   const groups = groupReviewLines(lines);
+  const visible = filterReviewLines(lines, view);
+  const sections = arrangeReviewLines(visible, view);
+  const changeView = (patch: Partial<ReviewView>) =>
+    setView((previous) => {
+      const next = { ...previous, ...patch };
+      saveReviewView(next);
+      return next;
+    });
   const done = lines
     .filter((line) => line.status !== "pending")
     .sort((a, b) => b.date.localeCompare(a.date) || b.seq - a.seq);
@@ -309,34 +476,45 @@ export function BankReviewTab({
         </ul>
       ) : null}
 
-      <Group
-        title="Needs your input"
-        hint="The accountant has a question or could not decide."
-        lines={[...groups.needsInput, ...groups.unreviewed]}
-        {...groupProps}
-      />
-      <Group
-        title="Check these"
-        hint="Low or medium confidence. Accept if it looks right, or edit."
-        lines={groups.lowConfidence}
-        {...groupProps}
-      />
-      <Group
-        title="Ready"
-        hint="Matched to an invoice or an existing entry, remembered, a standard bank item, or high confidence."
-        lines={groups.ready}
-        {...groupProps}
-        action={
+      {pending.length > 0 ? (
+        <ReviewToolbar view={view} shown={visible.length} total={pending.length} onChange={changeView} />
+      ) : null}
+
+      {pending.length > 0 && visible.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-500">
+          No lines match.{" "}
           <button
             type="button"
-            disabled={locked}
-            onClick={() => onAcceptLines(groups.ready)}
-            className="rounded-lg bg-brand px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-60"
+            onClick={() => changeView({ direction: "all", search: "" })}
+            className="font-medium text-brand hover:underline"
           >
-            Accept all ready ({groups.ready.length})
+            Clear the filters
           </button>
-        }
-      />
+        </p>
+      ) : null}
+
+      {sections.map((item) => (
+        <Group
+          key={`${view.groupBy}-${item.key}`}
+          title={item.title}
+          hint={item.hint ?? sectionSummary(item)}
+          lines={item.lines}
+          collapsible={view.groupBy !== "status" && view.groupBy !== "none"}
+          {...groupProps}
+          action={
+            item.ready.length > 0 ? (
+              <button
+                type="button"
+                disabled={locked}
+                onClick={() => onAcceptLines(item.ready)}
+                className="rounded-lg bg-brand px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-60"
+              >
+                {item.key === "ready" ? "Accept all ready" : "Accept ready"} ({item.ready.length})
+              </button>
+            ) : undefined
+          }
+        />
+      ))}
 
       {done.length > 0 ? (
         <section className="space-y-2">
