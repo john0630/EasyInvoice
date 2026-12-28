@@ -1,8 +1,9 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { expenseHeadLabel, type TaxAsset, type UsageProfile } from "@yisuan/tax";
 import { NavIcon, type NavIconName } from "@/components/nav/NavIcon";
 import { Switch } from "@/components/Switch";
 import { LedgerLineShareNote } from "@/components/tax/LedgerLineShareNote";
+import { ATTACHMENT_ACCEPT } from "@/components/tax/ledger/LedgerLineFields";
 import { formatRm } from "@/lib/taxDashboard";
 import { LEDGER_KIND_LABELS, formatClaimedAt } from "@/lib/taxLedgerPage";
 import { RELIEF_SPEND_FIELDS } from "@/lib/taxProfileDefaults";
@@ -86,8 +87,10 @@ export function LedgerLineRow({
   canAnalyse,
   deleting,
   editing,
+  attaching = false,
   onClaimedChange,
   onAnalyse,
+  onAttach,
   onEdit,
   onDelete,
   children,
@@ -105,12 +108,16 @@ export function LedgerLineRow({
   canAnalyse: boolean;
   deleting: boolean;
   editing: boolean;
+  attaching?: boolean;
   onClaimedChange: (claimed: boolean) => void;
   onAnalyse: () => void;
+  /** Attaches a receipt, or replaces the one linked now. */
+  onAttach?: (file: File) => void;
   onEdit: () => void;
   onDelete: () => void;
   children?: ReactNode;
 }) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const unlessDescription = (text: string | null | undefined) =>
     text && text.trim().toLowerCase() !== line.description.trim().toLowerCase() ? text : null;
   const details = [
@@ -206,6 +213,35 @@ export function LedgerLineRow({
                 disabled={!canAnalyse || analysing}
                 onClick={onAnalyse}
               />
+            ) : null}
+            {onAttach ? (
+              <>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept={ATTACHMENT_ACCEPT}
+                  className="sr-only"
+                  tabIndex={-1}
+                  aria-hidden
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    if (file) onAttach(file);
+                  }}
+                />
+                <IconButton
+                  icon="paperclip"
+                  label={
+                    attaching
+                      ? "Uploading…"
+                      : attachment
+                        ? `Replace ${attachment.original_filename}`
+                        : "Attach receipt or evidence"
+                  }
+                  disabled={attaching}
+                  onClick={() => fileInputRef.current?.click()}
+                />
+              </>
             ) : null}
             <IconButton icon="pencil" label="Edit line" onClick={onEdit} />
             <IconButton

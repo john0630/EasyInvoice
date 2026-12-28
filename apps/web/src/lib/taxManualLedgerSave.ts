@@ -116,3 +116,23 @@ export async function saveManualLedgerLineWithAttachment(
     throw error instanceof Error ? error : new Error(String(error));
   }
 }
+
+export type LedgerAttachmentChange =
+  | { type: "keep" }
+  | { type: "replace"; file: File }
+  | { type: "remove" };
+
+/**
+ * Saves an edited line with its attachment kept, replaced or removed. A file
+ * that is replaced or removed stays in the vault, unlinked.
+ */
+export async function saveLedgerLineAttachmentChange(
+  line: TaxLedgerLine,
+  change: LedgerAttachmentChange,
+  deps: ManualLedgerSaveDeps = {},
+): Promise<TaxLedgerLine> {
+  if (change.type === "replace") return saveManualLedgerLineWithAttachment(line, change.file, deps);
+  const next = change.type === "remove" ? { ...line, vault_file_id: null } : line;
+  await (deps.saveLedgerLine ?? saveLedgerLine)(next);
+  return next;
+}

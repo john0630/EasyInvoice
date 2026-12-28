@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   buildManualLedgerVaultFile,
+  saveLedgerLineAttachmentChange,
   saveManualLedgerLineWithAttachment,
   vaultCategoryForLedgerKind,
 } from "./taxManualLedgerSave";
@@ -126,5 +127,48 @@ describe("saveManualLedgerLineWithAttachment", () => {
       }),
     ).rejects.toThrow("Only PDF, JPG, PNG, or WEBP files are allowed");
     expect(saveLine).not.toHaveBeenCalled();
+  });
+});
+
+describe("saveLedgerLineAttachmentChange", () => {
+  const attached = { ...expenseLine, vault_file_id: "old-file" };
+
+  it("keeps the current attachment", async () => {
+    const saveLine = vi.fn().mockResolvedValue(undefined);
+    const saved = await saveLedgerLineAttachmentChange(attached, { type: "keep" }, { saveLedgerLine: saveLine });
+    expect(saved.vault_file_id).toBe("old-file");
+    expect(saveLine).toHaveBeenCalledWith(attached);
+  });
+
+  it("unlinks the attachment without deleting the vault file", async () => {
+    const saveLine = vi.fn().mockResolvedValue(undefined);
+    const deleteVault = vi.fn();
+    const saved = await saveLedgerLineAttachmentChange(
+      attached,
+      { type: "remove" },
+      { saveLedgerLine: saveLine, deleteVaultFile: deleteVault },
+    );
+    expect(saved.vault_file_id).toBeNull();
+    expect(saveLine).toHaveBeenCalledWith({ ...attached, vault_file_id: null });
+    expect(deleteVault).not.toHaveBeenCalled();
+  });
+
+  it("links a new file in place of the old one", async () => {
+    const file = new File(["receipt"], "new.pdf", { type: "application/pdf" });
+    const saveLine = vi.fn().mockResolvedValue(undefined);
+    const deleteVault = vi.fn();
+    const saved = await saveLedgerLineAttachmentChange(
+      attached,
+      { type: "replace", file },
+      {
+        saveLedgerLine: saveLine,
+        saveVaultFile: vi.fn().mockResolvedValue(undefined),
+        uploadTaxFile: vi.fn().mockResolvedValue({ id: "new-file", relativePath: "2026/x/new.pdf" }),
+        deleteVaultFile: deleteVault,
+      },
+    );
+    expect(saved.vault_file_id).toBe("new-file");
+    expect(saveLine).toHaveBeenCalledWith({ ...attached, vault_file_id: "new-file" });
+    expect(deleteVault).not.toHaveBeenCalled();
   });
 });

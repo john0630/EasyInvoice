@@ -80,7 +80,10 @@ import {
 import { DEFAULT_YA, emptyTaxYear } from "@/lib/taxProfileDefaults";
 import { syncAcceptedCategoryToSources } from "@/lib/taxCategorySync";
 import { deleteLedgerRecord } from "@/lib/taxLedgerDelete";
-import { saveManualLedgerLineWithAttachment } from "@/lib/taxManualLedgerSave";
+import {
+  saveLedgerLineAttachmentChange,
+  saveManualLedgerLineWithAttachment,
+} from "@/lib/taxManualLedgerSave";
 import {
   loadTaxState,
   saveLedgerLine,
@@ -202,6 +205,10 @@ export function TaxLedgerPage() {
   const [attachment, setAttachment] = useState<File | null>(null);
   const [categoryInfoOpen, setCategoryInfoOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const editAttachmentInputRef = useRef<HTMLInputElement | null>(null);
+  const [editAttachment, setEditAttachment] = useState<File | null>(null);
+  const [editAttachmentRemoved, setEditAttachmentRemoved] = useState(false);
+  const [attachingId, setAttachingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<ManualLedgerInput>(EMPTY_FORM);
   const [editSaving, setEditSaving] = useState(false);
   const [search, setSearch] = useState("");
@@ -412,6 +419,8 @@ export function TaxLedgerPage() {
 
   const startEdit = (line: TaxLedgerLine) => {
     setEditingId(line.id);
+    setEditAttachment(null);
+    setEditAttachmentRemoved(false);
     setEditForm({
       date: line.date,
       description: line.description,
@@ -436,8 +445,15 @@ export function TaxLedgerPage() {
     }
     setEditSaving(true);
     try {
-      await saveLedgerLine(result.line);
-      await syncAcceptedCategoryToSources(result.line);
+      const saved = await saveLedgerLineAttachmentChange(
+        result.line,
+        editAttachment
+          ? { type: "replace", file: editAttachment }
+          : editAttachmentRemoved
+            ? { type: "remove" }
+            : { type: "keep" },
+      );
+      await syncAcceptedCategoryToSources(saved);
       reloadLedger();
       setEditingId(null);
       toast.success("Ledger line updated");
@@ -445,6 +461,24 @@ export function TaxLedgerPage() {
       toast.error(error instanceof Error ? error.message : "Save failed");
     } finally {
       setEditSaving(false);
+    }
+  };
+
+  const handleQuickAttach = async (line: TaxLedgerLine, file: File) => {
+    const replacing = ledgerAttachmentForLine(line, vault);
+    setAttachingId(line.id);
+    try {
+      await saveLedgerLineAttachmentChange(line, { type: "replace", file });
+      reloadLedger();
+      toast.success(
+        replacing
+          ? `Replaced ${replacing.original_filename} with ${file.name}. The old file stays in the Vault.`
+          : `Attached ${file.name}`,
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not attach the file");
+    } finally {
+      setAttachingId(null);
     }
   };
 
@@ -653,6 +687,7 @@ export function TaxLedgerPage() {
   };
 
   const editingLine = editingId ? (ledger.find((line) => line.id === editingId) ?? null) : null;
+  const editingAttachment = editingLine ? ledgerAttachmentForLine(editingLine, vault) : null;
   const editingLockedKind =
     editingLine && WIZARD_LEDGER_KINDS.includes(editingLine.kind as (typeof WIZARD_LEDGER_KINDS)[number])
       ? editingLine.kind
@@ -999,6 +1034,8 @@ export function TaxLedgerPage() {
                       setUnclaimLine(line);
                     }}
                     onAnalyse={() => void analyseLines([line])}
+                    attaching={attachingId === line.id}
+                    onAttach={(file) => void handleQuickAttach(line, file)}
                     onEdit={() => startEdit(line)}
                     onDelete={() => void handleDelete(line)}
                   >
@@ -1181,6 +1218,16 @@ export function TaxLedgerPage() {
               profiles={usageProfiles}
               assets={assets}
               onExplainCategories={() => setCategoryInfoOpen(true)}
+              attachment={{
+                file: editAttachment,
+                inputRef: editAttachmentInputRef,
+                onChange: setEditAttachment,
+                current: editingAttachment
+                  ? { name: editingAttachment.original_filename, url: taxUploadUrl(editingAttachment.id) }
+                  : null,
+                removed: editAttachmentRemoved,
+                onRemovedChange: setEditAttachmentRemoved,
+              }}
             />
           </form>
         </SlideOver>
