@@ -279,6 +279,31 @@ export function setLedgerLineClaimed(
   };
 }
 
+/** Every word in the query must appear in the description, statement text, relief type, or amount. */
+export function searchLedgerLines<
+  T extends {
+    description: string;
+    statement_description?: string | null;
+    relief_type?: string | null;
+    amount: number;
+  },
+>(lines: T[], query: string): T[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return lines;
+  return lines.filter((line) => {
+    const haystack = [
+      line.description,
+      line.statement_description ?? "",
+      (line.relief_type ?? "").replace(/_/g, " "),
+      String(line.amount),
+      line.amount.toFixed(2),
+    ]
+      .join(" ")
+      .toLowerCase();
+    return words.every((word) => haystack.includes(word.replace(/,/g, "")));
+  });
+}
+
 export function formatClaimedAt(value: string | null | undefined): string {
   if (!value) return "";
   const date = new Date(value);

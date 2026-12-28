@@ -67,11 +67,15 @@ export async function downloadTaxStatementsPdf(
   triggerBlobDownload(blob, filename);
 }
 
+export function renderPdfDocumentBlob(doc: ReactElement): Promise<Blob> {
+  return pdf(doc as ReactElement<DocumentProps>).toBlob();
+}
+
 async function downloadPdfDocument(
   doc: ReactElement<DocumentProps>,
   filename: string,
 ): Promise<void> {
-  const blob = await pdf(doc).toBlob();
+  const blob = await renderPdfDocumentBlob(doc);
   triggerBlobDownload(blob, filename);
 }
 

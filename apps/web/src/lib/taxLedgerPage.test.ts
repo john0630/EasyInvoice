@@ -19,6 +19,7 @@ import {
   listIncomeImportDocuments,
   listSelfBilledExpenseImportDocuments,
   paginateLedgerLines,
+  searchLedgerLines,
   taxTreatmentForKind,
 } from "./taxLedgerPage";
 
@@ -919,5 +920,34 @@ describe("summariseLedgerLines", () => {
       unclaimedExpenses: 0,
       lineCount: 0,
     });
+  });
+});
+
+describe("searchLedgerLines", () => {
+  const lines = [
+    { id: "a", description: "DELL Latitude 3520 LCD", statement_description: "Laptop screen", relief_type: null, amount: 215.22 },
+    { id: "b", description: "Lifestyle", statement_description: null, relief_type: "lifestyle_sports", amount: 1000 },
+    { id: "c", description: "Petrol", statement_description: null, relief_type: null, amount: 1360.68 },
+  ];
+  const ids = (query: string) => searchLedgerLines(lines, query).map((line) => line.id);
+
+  it("returns every line for a blank query", () => {
+    expect(ids("  ")).toEqual(["a", "b", "c"]);
+  });
+
+  it("matches description and statement text case-insensitively", () => {
+    expect(ids("dell")).toEqual(["a"]);
+    expect(ids("laptop")).toEqual(["a"]);
+  });
+
+  it("needs every word to match", () => {
+    expect(ids("dell screen")).toEqual(["a"]);
+    expect(ids("dell petrol")).toEqual([]);
+  });
+
+  it("matches relief types and amounts, ignoring thousands separators", () => {
+    expect(ids("sports")).toEqual(["b"]);
+    expect(ids("1,360.68")).toEqual(["c"]);
+    expect(ids("1000")).toEqual(["b"]);
   });
 });

@@ -1,29 +1,31 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { KIND_LABELS, type DocumentKind } from "@yisuan/shared";
 import {
   EXPENSE_HEADS,
   UNCATEGORISED_EXPENSE_LABEL,
   expenseHeadExplanation,
-  expenseHeadLabel,
   type TaxAsset,
   type UsageProfile,
 } from "@yisuan/tax";
-import { LedgerLineShareNote } from "@/components/tax/LedgerLineShareNote";
-import { LedgerLinkFields } from "@/components/tax/LedgerLinkFields";
-import { ReviewSuggestionHints } from "@/components/tax/ReviewSuggestionHints";
+import { NavIcon } from "@/components/nav/NavIcon";
+import { SlideOver } from "@/components/SlideOver";
+import { LedgerImportPanel } from "@/components/tax/ledger/LedgerImportPanel";
+import {
+  InfoButton,
+  LedgerLineFields,
+  ledgerInputClass,
+} from "@/components/tax/ledger/LedgerLineFields";
+import { LEDGER_ROW_GRID, LedgerLineRow } from "@/components/tax/ledger/LedgerLineRow";
+import { LedgerReviewCard, type LineReview } from "@/components/tax/ledger/LedgerReviewCard";
+import { LedgerSummary } from "@/components/tax/ledger/LedgerSummary";
 import { useAuth } from "@/hooks/useAuth";
 import { useBackdropClose } from "@/hooks/useBackdropClose";
 import { useDocumentOps } from "@/hooks/useDocument";
 import { useOrganization } from "@/hooks/useOrganization";
 import { useSelfBilled } from "@/hooks/useSelfBilled";
 import { resolveDocumentSeller } from "@/lib/bulkDownloadDocuments";
-import {
-  FORM_BE_IMPORT_BLOCKED,
-  importAmount,
-  importDocumentAsBusinessIncome,
-} from "@/lib/taxImport";
+import { importDocumentAsBusinessIncome } from "@/lib/taxImport";
 import { attachInvoiceEvidence } from "@/lib/taxInvoiceEvidence";
 import {
   DEFAULT_LEDGER_MONTH_FILTER,
@@ -38,8 +40,6 @@ import {
   LEDGER_MONTH_FILTERS,
   LEDGER_PAGE_SIZES,
   LEDGER_YA,
-  MANUAL_LEDGER_KINDS,
-  WIZARD_LEDGER_KIND_COPY,
   WIZARD_LEDGER_KINDS,
   buildManualLedgerLine,
   buildUpdatedLedgerLine,
@@ -54,6 +54,7 @@ import {
   ledgerLinesForYa,
   ledgerPageForLineId,
   paginateLedgerLines,
+  searchLedgerLines,
   setLedgerLineClaimed,
   summariseLedgerLines,
   listIncomeImportDocuments,
@@ -64,7 +65,6 @@ import {
   type SelfBilledExpenseImportInvoice,
 } from "@/lib/taxLedgerPage";
 import {
-  FORM_BE_SELF_BILLED_IMPORT_BLOCKED,
   importSelfBilledAsBusinessExpense,
   type SelfBilledExpenseInvoice,
 } from "@/lib/taxSelfBilledImport";
@@ -76,8 +76,7 @@ import {
   requestLedgerCategorisation,
   type CategoriseSuggestion,
 } from "@/lib/taxOpenAiCategorise";
-import { formatRm as formatSummaryRm } from "@/lib/taxDashboard";
-import { DEFAULT_YA, RELIEF_SPEND_FIELDS, emptyTaxYear } from "@/lib/taxProfileDefaults";
+import { DEFAULT_YA, emptyTaxYear } from "@/lib/taxProfileDefaults";
 import { syncAcceptedCategoryToSources } from "@/lib/taxCategorySync";
 import { deleteLedgerRecord } from "@/lib/taxLedgerDelete";
 import { saveManualLedgerLineWithAttachment } from "@/lib/taxManualLedgerSave";
@@ -90,9 +89,6 @@ import {
 import { refreshTaxUploadUrls, taxUploadUrl } from "@/lib/taxUploads";
 import type { DbDocument } from "@/lib/supabase";
 
-const inputClass =
-  "w-full px-3 py-2 rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-brand/30 text-sm";
-
 const EMPTY_FORM: ManualLedgerInput = {
   date: "",
   description: "",
@@ -104,15 +100,6 @@ const EMPTY_FORM: ManualLedgerInput = {
   business_pct_override: "",
   asset_id: "",
   non_deductible_reason: "",
-};
-
-type LineReview = {
-  lineId: string;
-  suggestion: CategoriseSuggestion;
-  draftHead: string;
-  draftDescription: string;
-  draftKind: CategoriseSuggestion["suggested_kind"];
-  draftProfileId: string;
 };
 
 function defaultProfileForKind(
@@ -161,10 +148,6 @@ function toSelfBilledListInvoice(
     status: invoice.status,
     total_payable_amount: invoice.totals.total_payable_amount,
   };
-}
-
-function formatRm(amount: number): string {
-  return `RM${amount}`;
 }
 
 export function TaxLedgerPage() {
@@ -216,8 +199,18 @@ export function TaxLedgerPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<ManualLedgerInput>(EMPTY_FORM);
   const [editSaving, setEditSaving] = useState(false);
+  const [search, setSearch] = useState("");
+  const [addOpen, setAddOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+  const location = useLocation();
+  const navigate = useNavigate();
   const categoryInfoBackdrop = useBackdropClose(() => setCategoryInfoOpen(false));
   const unclaimBackdrop = useBackdropClose(() => setUnclaimLine(null));
+
+  useEffect(() => {
+    if (location.hash === "#add-line") setAddOpen(true);
+  }, [location.hash, location.key]);
 
   const goToLedgerPage = (page: number) => {
     scrollLedgerLinesAfterPageChange.current = true;
@@ -291,13 +284,28 @@ export function TaxLedgerPage() {
   const summary = useMemo(() => summariseLedgerLines(monthLines), [monthLines]);
   const filteredLines = useMemo(
     () =>
-      filterLedgerLines(monthLines, {
-        kind: ledgerKindFilter,
-        category: ledgerCategoryFilter,
-        claimed: ledgerClaimedFilter,
-      }),
-    [monthLines, ledgerKindFilter, ledgerCategoryFilter, ledgerClaimedFilter],
+      searchLedgerLines(
+        filterLedgerLines(monthLines, {
+          kind: ledgerKindFilter,
+          category: ledgerCategoryFilter,
+          claimed: ledgerClaimedFilter,
+        }),
+        search,
+      ),
+    [monthLines, ledgerKindFilter, ledgerCategoryFilter, ledgerClaimedFilter, search],
   );
+  const filtersActive =
+    search.trim() !== "" ||
+    ledgerKindFilter !== LEDGER_KIND_FILTER_ALL ||
+    ledgerCategoryFilter !== LEDGER_CATEGORY_FILTER_ALL ||
+    ledgerClaimedFilter !== LEDGER_CLAIMED_FILTER_ALL;
+  const clearFilters = () => {
+    setSearch("");
+    setLedgerKindFilter(LEDGER_KIND_FILTER_ALL);
+    setLedgerCategoryFilter(LEDGER_CATEGORY_FILTER_ALL);
+    setLedgerClaimedFilter(LEDGER_CLAIMED_FILTER_ALL);
+    setLedgerPage(1);
+  };
   const pagedLines = useMemo(
     () => paginateLedgerLines(filteredLines, ledgerPage, ledgerPageSize),
     [filteredLines, ledgerPage, ledgerPageSize],
@@ -319,6 +327,7 @@ export function TaxLedgerPage() {
       if (!hash.startsWith("#ledger-line-")) return;
       const lineId = hash.slice("#ledger-line-".length);
       if (!yearLines.some((line) => line.id === lineId)) return;
+      setSearch("");
       setLedgerKindFilter(LEDGER_KIND_FILTER_ALL);
       setLedgerCategoryFilter(LEDGER_CATEGORY_FILTER_ALL);
       setLedgerClaimedFilter(LEDGER_CLAIMED_FILTER_ALL);
@@ -351,7 +360,7 @@ export function TaxLedgerPage() {
     [selfBilled, ledger],
   );
 
-  const handleManualSave = async () => {
+  const handleManualSave = async (keepOpen: boolean) => {
     const result = buildManualLedgerLine(form, LEDGER_YA);
     if (!result.ok) {
       toast.error(result.error);
@@ -364,6 +373,7 @@ export function TaxLedgerPage() {
       setForm({ ...EMPTY_FORM, date: todayIso(), expense_head: "" });
       setAttachment(null);
       if (attachmentInputRef.current) attachmentInputRef.current.value = "";
+      if (!keepOpen) setAddOpen(false);
       toast.success("Ledger line saved");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Save failed");
@@ -601,136 +611,544 @@ export function TaxLedgerPage() {
     }
   };
 
-  return (
-    <div className="max-w-3xl mx-auto px-4 py-8">
-      <h1 className="text-2xl font-bold mb-2">Tax ledger</h1>
-      <p className="text-sm text-slate-600 mb-6">
-        Income, expenses, reliefs, and other lines for YA {LEDGER_YA}.
-      </p>
+  const closeAdd = () => {
+    setAddOpen(false);
+    if (location.hash === "#add-line") navigate(location.pathname, { replace: true });
+  };
 
-      <section className="mb-8 rounded-lg border border-slate-200 bg-white p-4">
-        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold">Summary</h2>
-            <p className="text-sm text-slate-600">
-              Totals for the selected period. Last 3 and 6 months include this
-              month.
-            </p>
+  const viewExistingLine = (lineId: string) => {
+    setImportOpen(false);
+    window.location.hash = `ledger-line-${lineId}`;
+    window.setTimeout(() => {
+      document.getElementById(`ledger-line-${lineId}`)?.scrollIntoView({ block: "center" });
+    }, 100);
+  };
+
+  const editingLine = editingId ? (ledger.find((line) => line.id === editingId) ?? null) : null;
+  const editingLockedKind =
+    editingLine && WIZARD_LEDGER_KINDS.includes(editingLine.kind as (typeof WIZARD_LEDGER_KINDS)[number])
+      ? editingLine.kind
+      : undefined;
+  const importCount = importItems.length + selfBilledImportItems.length;
+  const aiReady = canAnalyseWithOpenAi(apiKey);
+  const selectClass =
+    "rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-brand/30";
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-8">
+      <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2 text-xs font-medium">
+            <span className="rounded-full bg-blue-50 px-2.5 py-1 text-brand">YA {LEDGER_YA}</span>
           </div>
-          <label className="text-sm text-slate-600">
-            <span className="mr-2">Period</span>
-            <select
-              className="rounded-lg border border-slate-200 px-2 py-1 text-sm"
-              value={ledgerMonthFilter}
-              onChange={(event) => {
-                if (!isLedgerMonthFilter(event.target.value)) return;
-                setLedgerMonthFilter(event.target.value);
-                setLedgerPage(1);
-              }}
-            >
-              {LEDGER_MONTH_FILTERS.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <h1 className="mt-2 text-2xl font-bold text-slate-900">Tax ledger</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Income, expenses, reliefs, and other lines for the year.
+          </p>
         </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <div className="rounded-lg bg-slate-50 p-3">
-            <p className="text-xs uppercase tracking-wide text-slate-500">Income</p>
-            <p className="mt-1 text-lg font-semibold">{formatSummaryRm(summary.income)}</p>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:border-brand hover:text-brand"
+          >
+            <NavIcon name="import" className="h-4 w-4" />
+            Import
+            {importCount > 0 ? (
+              <span className="rounded-full bg-brand px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                {importCount}
+              </span>
+            ) : null}
+          </button>
+          <button
+            type="button"
+            onClick={() => setAddOpen(true)}
+            className="inline-flex items-center gap-2 rounded-lg bg-brand px-3.5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-brand-dark"
+          >
+            <NavIcon name="plus" className="h-4 w-4" />
+            Add line
+          </button>
+        </div>
+      </header>
+
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold text-slate-700">Summary</h2>
+        <div
+          role="radiogroup"
+          aria-label="Period"
+          className="scrollbar-none flex max-w-full gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1"
+        >
+          {LEDGER_MONTH_FILTERS.map((item) => {
+            const active = ledgerMonthFilter === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => {
+                  if (!isLedgerMonthFilter(item.id)) return;
+                  setLedgerMonthFilter(item.id);
+                  setLedgerPage(1);
+                }}
+                className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                  active ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <LedgerSummary summary={summary} />
+
+      <section
+        ref={ledgerLinesRef}
+        id="ledger-lines"
+        className="mt-8 scroll-mt-36 overflow-hidden rounded-2xl border border-slate-200 bg-white"
+      >
+        <div className="space-y-3 border-b border-slate-200 p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="mr-auto flex items-center gap-2">
+              <h2 className="text-base font-semibold text-slate-900">Ledger lines</h2>
+              <InfoButton onClick={() => setCategoryInfoOpen(true)} />
+            </div>
+            <button
+              type="button"
+              aria-expanded={aiOpen}
+              onClick={() => setAiOpen((value) => !value)}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                aiOpen || aiReady
+                  ? "bg-violet-50 text-violet-700 ring-1 ring-violet-200"
+                  : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              <NavIcon name="sparkles" className="h-4 w-4" />
+              AI categorise
+              {aiReady ? <span className="h-1.5 w-1.5 rounded-full bg-violet-500" /> : null}
+            </button>
           </div>
-          <div className="rounded-lg bg-slate-50 p-3">
-            <p className="text-xs uppercase tracking-wide text-slate-500">Expenses</p>
-            <p className="mt-1 text-lg font-semibold">{formatSummaryRm(summary.expenses)}</p>
-          </div>
-          <div className="rounded-lg bg-slate-50 p-3">
-            <p className="text-xs uppercase tracking-wide text-slate-500">
-              Capital purchases
-            </p>
-            <p className="mt-1 text-lg font-semibold">
-              {formatSummaryRm(summary.capitalPurchases)}
-            </p>
-          </div>
-          <div className="rounded-lg bg-slate-50 p-3">
-            <p className="text-xs uppercase tracking-wide text-slate-500">Reliefs</p>
-            <p className="mt-1 text-lg font-semibold">{formatSummaryRm(summary.reliefs)}</p>
-          </div>
-          <div className="rounded-lg bg-slate-50 p-3">
-            <p className="text-xs uppercase tracking-wide text-slate-500">Personal</p>
-            <p className="mt-1 text-lg font-semibold">{formatSummaryRm(summary.personal)}</p>
-          </div>
-          <div className="rounded-lg bg-slate-50 p-3">
-            <p className="text-xs uppercase tracking-wide text-slate-500">Drawings</p>
-            <p className="mt-1 text-lg font-semibold">{formatSummaryRm(summary.drawings)}</p>
-          </div>
-          {summary.other > 0 ? (
-            <div className="rounded-lg bg-slate-50 p-3">
-              <p className="text-xs uppercase tracking-wide text-slate-500">Other</p>
-              <p className="mt-1 text-lg font-semibold">{formatSummaryRm(summary.other)}</p>
+
+          {aiOpen ? (
+            <div className="rounded-xl border border-violet-200 bg-violet-50/60 p-3">
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="min-w-56 flex-1 text-sm">
+                  <span className="mb-1 block font-medium text-slate-700">OpenAI API key</span>
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    placeholder="sk-…"
+                    className={ledgerInputClass}
+                    value={apiKey}
+                    onChange={(event) => setApiKey(event.target.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={!aiReady || analysingId != null}
+                  className="rounded-lg bg-violet-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-violet-700 disabled:opacity-60"
+                  onClick={() => {
+                    void analyseLines(yearLines.filter((line) => isExpenseLikeKind(line.kind)));
+                  }}
+                >
+                  {analysingId ? "Analysing…" : "Analyse all expenses"}
+                </button>
+              </div>
+              <p className="mt-2 text-xs leading-5 text-slate-600">
+                Suggestions are working-paper help; you remain responsible for the YA file. The
+                key stays in memory until this page is reloaded. Use the{" "}
+                <NavIcon name="sparkles" className="inline h-3 w-3 align-[-1px]" /> button on a line
+                to analyse just that one.
+              </p>
             </div>
           ) : null}
-          <div className="rounded-lg bg-slate-50 p-3">
-            <p className="text-xs uppercase tracking-wide text-slate-500">
-              Unclaimed expenses
-            </p>
-            <p className="mt-1 text-lg font-semibold">
-              {formatSummaryRm(summary.unclaimedExpenses)}
-            </p>
-          </div>
+
+          {monthLines.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="relative min-w-48 flex-1">
+                <span className="sr-only">Search ledger lines</span>
+                <NavIcon
+                  name="search"
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                />
+                <input
+                  type="search"
+                  placeholder="Search description or amount"
+                  value={search}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    setLedgerPage(1);
+                  }}
+                  className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand/30"
+                />
+              </label>
+              <select
+                aria-label="Kind"
+                className={selectClass}
+                value={ledgerKindFilter}
+                onChange={(event) => {
+                  setLedgerKindFilter(event.target.value);
+                  setLedgerPage(1);
+                }}
+              >
+                <option value={LEDGER_KIND_FILTER_ALL}>All kinds</option>
+                {LEDGER_KINDS.map((kind) => (
+                  <option key={kind} value={kind}>
+                    {KIND_LABELS_LEDGER[kind]}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Category"
+                className={selectClass}
+                value={ledgerCategoryFilter}
+                onChange={(event) => {
+                  setLedgerCategoryFilter(event.target.value);
+                  setLedgerPage(1);
+                }}
+              >
+                <option value={LEDGER_CATEGORY_FILTER_ALL}>All categories</option>
+                <option value={LEDGER_CATEGORY_FILTER_UNCATEGORISED}>
+                  {UNCATEGORISED_EXPENSE_LABEL}
+                </option>
+                {EXPENSE_HEADS.map((head) => (
+                  <option key={head.id} value={head.id}>
+                    {head.label}
+                  </option>
+                ))}
+              </select>
+              <div role="radiogroup" aria-label="Claimed" className="flex rounded-lg bg-slate-100 p-0.5">
+                {[
+                  { value: LEDGER_CLAIMED_FILTER_ALL, label: "All" },
+                  { value: LEDGER_CLAIMED_FILTER_UNCLAIMED, label: "Unclaimed" },
+                  { value: LEDGER_CLAIMED_FILTER_CLAIMED, label: "Claimed" },
+                ].map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={ledgerClaimedFilter === option.value}
+                    onClick={() => {
+                      setLedgerClaimedFilter(option.value);
+                      setLedgerPage(1);
+                    }}
+                    className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      ledgerClaimedFilter === option.value
+                        ? "bg-white text-slate-900 shadow-sm"
+                        : "text-slate-500 hover:text-slate-800"
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              {filtersActive ? (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="rounded-lg px-2.5 py-2 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                >
+                  Clear filters
+                </button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
-        <p className="mt-3 text-sm text-slate-500">
-          {summary.lineCount} ledger {summary.lineCount === 1 ? "line" : "lines"} in
-          this period.
-        </p>
+
+        {yearLines.length === 0 ? (
+          <div className="px-6 py-14 text-center">
+            <p className="text-sm font-medium text-slate-800">No ledger lines for YA {LEDGER_YA} yet</p>
+            <p className="mt-1 text-sm text-slate-500">
+              Add income or an expense, or import your saved invoices.
+            </p>
+            <div className="mt-4 flex justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAddOpen(true)}
+                className="rounded-lg bg-brand px-3.5 py-2 text-sm font-semibold text-white hover:bg-brand-dark"
+              >
+                Add your first line
+              </button>
+              {importCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setImportOpen(true)}
+                  className="rounded-lg border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 hover:border-brand hover:text-brand"
+                >
+                  Import {importCount}
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : monthLines.length === 0 ? (
+          <p className="px-6 py-14 text-center text-sm text-slate-500">No ledger lines in this period.</p>
+        ) : filteredLines.length === 0 ? (
+          <div className="px-6 py-14 text-center text-sm text-slate-500">
+            No lines match these filters.{" "}
+            <button type="button" onClick={clearFilters} className="font-medium text-brand hover:underline">
+              Clear filters
+            </button>
+          </div>
+        ) : (
+          <>
+            <div
+              className={`hidden border-b border-slate-100 bg-slate-50 px-4 py-2 text-xs font-medium text-slate-500 ${LEDGER_ROW_GRID}`}
+            >
+              <span>Date</span>
+              <span>Description</span>
+              <span>Kind</span>
+              <span className="text-right">Amount</span>
+              <span className="text-right">Claimed · Actions</span>
+            </div>
+            <ul className="divide-y divide-slate-100">
+              {pagedLines.items.map((line) => {
+                const lineAttachment = ledgerAttachmentForLine(line, vault);
+                const previewUrl = lineAttachment
+                  ? taxUploadUrl(lineAttachment.id)
+                  : (ledgerDocumentPreviewPath(line) ?? "");
+                const review = reviews.find((item) => item.lineId === line.id);
+                return (
+                  <LedgerLineRow
+                    key={line.id}
+                    line={line}
+                    attachment={lineAttachment}
+                    previewUrl={previewUrl}
+                    profiles={usageProfiles}
+                    assets={assets}
+                    error={reviewErrors[line.id]}
+                    claimable={canMarkLedgerLineClaimed(line.kind)}
+                    claiming={claimingId === line.id}
+                    analysable={isExpenseLikeKind(line.kind)}
+                    analysing={analysingId === line.id}
+                    canAnalyse={aiReady && analysingId == null}
+                    deleting={deletingId === line.id}
+                    editing={editingId === line.id}
+                    onClaimedChange={(claimed) => {
+                      if (claimed) {
+                        void handleClaimedChange(line, true);
+                        return;
+                      }
+                      setUnclaimLine(line);
+                    }}
+                    onAnalyse={() => void analyseLines([line])}
+                    onEdit={() => startEdit(line)}
+                    onDelete={() => void handleDelete(line)}
+                  >
+                    {review ? (
+                      <LedgerReviewCard
+                        line={line}
+                        review={review}
+                        profiles={usageProfiles}
+                        onExplainCategories={() => setCategoryInfoOpen(true)}
+                        onChange={(patch) =>
+                          setReviews((current) =>
+                            current.map((item) =>
+                              item.lineId === review.lineId ? { ...item, ...patch } : item,
+                            ),
+                          )
+                        }
+                        onAccept={() => void handleAcceptReview(review)}
+                        onDismiss={() =>
+                          setReviews((current) =>
+                            current.filter((item) => item.lineId !== review.lineId),
+                          )
+                        }
+                      />
+                    ) : null}
+                  </LedgerLineRow>
+                );
+              })}
+            </ul>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+              <p>
+                {(pagedLines.page - 1) * pagedLines.pageSize + 1}–
+                {Math.min(pagedLines.page * pagedLines.pageSize, pagedLines.total)} of{" "}
+                {pagedLines.total}
+              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="flex items-center gap-2 text-xs text-slate-500">
+                  Rows
+                  <select
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-sm"
+                    value={ledgerPageSize}
+                    onChange={(event) => {
+                      const nextSize = Number(event.target.value);
+                      if (!isLedgerPageSize(nextSize)) return;
+                      setLedgerPageSize(nextSize);
+                      setLedgerPage(1);
+                    }}
+                  >
+                    {LEDGER_PAGE_SIZES.map((size) => (
+                      <option key={size} value={size}>
+                        {size}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 hover:bg-slate-100 disabled:opacity-50"
+                    disabled={pagedLines.page <= 1}
+                    onClick={() => goToLedgerPage(Math.max(1, pagedLines.page - 1))}
+                  >
+                    Previous
+                  </button>
+                  <span className="px-2 tabular-nums">
+                    {pagedLines.page} / {pagedLines.pageCount}
+                  </span>
+                  <button
+                    type="button"
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 hover:bg-slate-100 disabled:opacity-50"
+                    disabled={pagedLines.page >= pagedLines.pageCount}
+                    onClick={() =>
+                      goToLedgerPage(Math.min(pagedLines.pageCount, pagedLines.page + 1))
+                    }
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
       </section>
 
-      <section className="mb-8 rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3">
-        <h2 className="text-lg font-semibold">OpenAI categorisation</h2>
-        <p className="text-sm text-slate-600">
-          Suggestions are working-paper help. You remain responsible for the YA
-          file. The key stays in memory until this page is reloaded.
-        </p>
-        <label className="block text-sm">
-          <span className="mb-1 block text-slate-600">OpenAI API key</span>
-          <input
-            type="password"
-            autoComplete="off"
-            className={inputClass}
-            value={apiKey}
-            onChange={(event) => setApiKey(event.target.value)}
-          />
-        </label>
-        <button
-          type="button"
-          disabled={!canAnalyseWithOpenAi(apiKey) || analysingId != null}
-          className="px-4 py-2 rounded-lg bg-brand text-white text-sm font-medium disabled:opacity-60"
-          onClick={() => {
-            void analyseLines(
-              yearLines.filter((line) => isExpenseLikeKind(line.kind)),
-            );
-          }}
+      {addOpen ? (
+        <SlideOver
+          title="Add a ledger line"
+          description={`Recorded for YA ${LEDGER_YA}.`}
+          onClose={closeAdd}
+          footer={
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={closeAdd}
+                className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form="ledger-add-form"
+                name="another"
+                disabled={saving}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:border-brand hover:text-brand disabled:opacity-60"
+              >
+                Save and add another
+              </button>
+              <button
+                type="submit"
+                form="ledger-add-form"
+                disabled={saving}
+                className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-60"
+              >
+                {saving ? "Saving…" : "Save line"}
+              </button>
+            </div>
+          }
         >
-          {analysingId ? "Analysing…" : "Analyse with OpenAI"}
-        </button>
-        {!canAnalyseWithOpenAi(apiKey) ? (
-          <p className="text-sm text-slate-500">
-            Enter an OpenAI API key to analyse ledger categories.
-          </p>
-        ) : null}
-      </section>
+          <form
+            id="ledger-add-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+              void handleManualSave(submitter?.name === "another");
+            }}
+          >
+            <LedgerLineFields
+              form={form}
+              onChange={(patch) => setForm((current) => ({ ...current, ...patch }))}
+              showStatementDescription={false}
+              profiles={usageProfiles}
+              assets={assets}
+              onExplainCategories={() => setCategoryInfoOpen(true)}
+              attachment={{
+                file: attachment,
+                inputRef: attachmentInputRef,
+                onChange: setAttachment,
+              }}
+            />
+          </form>
+        </SlideOver>
+      ) : null}
+
+      {editingLine ? (
+        <SlideOver
+          title="Edit ledger line"
+          description={editingLine.description}
+          onClose={() => setEditingId(null)}
+          footer={
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingId(null)}
+                className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form="ledger-edit-form"
+                disabled={editSaving}
+                className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-60"
+              >
+                {editSaving ? "Saving…" : "Save changes"}
+              </button>
+            </div>
+          }
+        >
+          <form
+            id="ledger-edit-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void handleEditSave(editingLine);
+            }}
+          >
+            <LedgerLineFields
+              form={editForm}
+              onChange={(patch) => setEditForm((current) => ({ ...current, ...patch }))}
+              lockedKind={editingLockedKind}
+              showStatementDescription
+              profiles={usageProfiles}
+              assets={assets}
+              onExplainCategories={() => setCategoryInfoOpen(true)}
+            />
+          </form>
+        </SlideOver>
+      ) : null}
+
+      {importOpen ? (
+        <SlideOver
+          title="Import into the ledger"
+          description="Bring in invoices, receipts, and self-billed invoices you already made."
+          onClose={() => setImportOpen(false)}
+        >
+          <LedgerImportPanel
+            ya={LEDGER_YA}
+            hasBusiness={hasBusiness}
+            duplicate={duplicate}
+            documents={importItems}
+            selfBilled={selfBilledImportItems}
+            importingId={importingId}
+            onImportDocument={(doc) => void handleImport(doc)}
+            onImportSelfBilled={(invoiceId) => void handleSelfBilledImport(invoiceId)}
+            onViewExisting={viewExistingLine}
+          />
+        </SlideOver>
+      ) : null}
 
       {categoryInfoOpen ? (
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 px-4"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/40 px-4"
           {...categoryInfoBackdrop}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="expense-head-info-title"
-            className="max-h-[80vh] w-full max-w-lg overflow-y-auto rounded-lg bg-white p-4 shadow-lg"
+            className="max-h-[80vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl"
           >
             <div className="mb-3 flex items-start justify-between gap-3">
               <h2 id="expense-head-info-title" className="text-lg font-semibold">
@@ -738,23 +1156,22 @@ export function TaxLedgerPage() {
               </h2>
               <button
                 type="button"
-                className="text-sm text-slate-500"
+                aria-label="Close"
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
                 onClick={() => setCategoryInfoOpen(false)}
               >
-                Close
+                <NavIcon name="close" className="h-4 w-4" />
               </button>
             </div>
-            <p className="mb-3 text-sm text-slate-600">
-              These heads group Form B expenses. Repair parts used on customer
-              jobs belong under Purchases.
+            <p className="mb-4 text-sm text-slate-600">
+              These heads group Form B expenses. Repair parts used on customer jobs belong under
+              Purchases.
             </p>
-            <ul className="space-y-3">
+            <ul className="divide-y divide-slate-100">
               {EXPENSE_HEADS.map((head) => (
-                <li key={head.id}>
-                  <p className="font-medium text-slate-800">{head.label}</p>
-                  <p className="text-sm text-slate-600">
-                    {expenseHeadExplanation(head.id)}
-                  </p>
+                <li key={head.id} className="py-2.5">
+                  <p className="text-sm font-medium text-slate-800">{head.label}</p>
+                  <p className="text-sm text-slate-600">{expenseHeadExplanation(head.id)}</p>
                 </li>
               ))}
             </ul>
@@ -764,14 +1181,14 @@ export function TaxLedgerPage() {
 
       {unclaimLine ? (
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 px-4"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/40 px-4"
           {...unclaimBackdrop}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="unclaim-expense-title"
-            className="w-full max-w-md rounded-lg bg-white p-4 shadow-lg"
+            className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl"
           >
             <h2 id="unclaim-expense-title" className="text-lg font-semibold">
               Unclaim this expense?
@@ -783,17 +1200,17 @@ export function TaxLedgerPage() {
                 : ""}
               . Unclaiming will clear that status and the claimed date and time.
             </p>
-            <div className="mt-4 flex flex-wrap justify-end gap-2">
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
               <button
                 type="button"
-                className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm"
+                className="rounded-lg border border-slate-200 px-3 py-2 text-sm hover:bg-slate-50"
                 onClick={() => setUnclaimLine(null)}
               >
                 Keep claimed
               </button>
               <button
                 type="button"
-                className="rounded-lg bg-amber-600 px-3 py-1.5 text-sm text-white"
+                className="rounded-lg bg-amber-600 px-3 py-2 text-sm font-medium text-white hover:bg-amber-700"
                 onClick={() => {
                   const line = unclaimLine;
                   setUnclaimLine(null);
@@ -806,922 +1223,6 @@ export function TaxLedgerPage() {
           </div>
         </div>
       ) : null}
-
-      <section ref={ledgerLinesRef} id="ledger-lines" className="mb-8 scroll-mt-4">
-        <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <h2 className="text-lg font-semibold">Ledger lines</h2>
-            <button
-              type="button"
-              className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-slate-300 text-xs font-semibold text-slate-600"
-              aria-label="Explain expense categories"
-              onClick={() => setCategoryInfoOpen(true)}
-            >
-              i
-            </button>
-          </div>
-          {monthLines.length > 0 ? (
-            <div className="flex flex-wrap items-end gap-3">
-              <label className="text-sm text-slate-600">
-                <span className="mr-2">Kind</span>
-                <select
-                  className="rounded-lg border border-slate-200 px-2 py-1 text-sm"
-                  value={ledgerKindFilter}
-                  onChange={(event) => {
-                    setLedgerKindFilter(event.target.value);
-                    setLedgerPage(1);
-                  }}
-                >
-                  <option value={LEDGER_KIND_FILTER_ALL}>All kinds</option>
-                  {LEDGER_KINDS.map((kind) => (
-                    <option key={kind} value={kind}>
-                      {KIND_LABELS_LEDGER[kind]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="text-sm text-slate-600">
-                <span className="mr-2">Category</span>
-                <select
-                  className="rounded-lg border border-slate-200 px-2 py-1 text-sm"
-                  value={ledgerCategoryFilter}
-                  onChange={(event) => {
-                    setLedgerCategoryFilter(event.target.value);
-                    setLedgerPage(1);
-                  }}
-                >
-                  <option value={LEDGER_CATEGORY_FILTER_ALL}>All categories</option>
-                  <option value={LEDGER_CATEGORY_FILTER_UNCATEGORISED}>
-                    {UNCATEGORISED_EXPENSE_LABEL}
-                  </option>
-                  {EXPENSE_HEADS.map((head) => (
-                    <option key={head.id} value={head.id}>
-                      {head.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="text-sm text-slate-600">
-                <span className="mr-2">Claimed</span>
-                <select
-                  className="rounded-lg border border-slate-200 px-2 py-1 text-sm"
-                  value={ledgerClaimedFilter}
-                  onChange={(event) => {
-                    setLedgerClaimedFilter(event.target.value);
-                    setLedgerPage(1);
-                  }}
-                >
-                  <option value={LEDGER_CLAIMED_FILTER_ALL}>All</option>
-                  <option value={LEDGER_CLAIMED_FILTER_UNCLAIMED}>Unclaimed</option>
-                  <option value={LEDGER_CLAIMED_FILTER_CLAIMED}>Claimed</option>
-                </select>
-              </label>
-              <label className="text-sm text-slate-600">
-                <span className="mr-2">Lines per page</span>
-                <select
-                  className="rounded-lg border border-slate-200 px-2 py-1 text-sm"
-                  value={ledgerPageSize}
-                  onChange={(event) => {
-                    const nextSize = Number(event.target.value);
-                    if (!isLedgerPageSize(nextSize)) return;
-                    setLedgerPageSize(nextSize);
-                    setLedgerPage(1);
-                  }}
-                >
-                  {LEDGER_PAGE_SIZES.map((size) => (
-                    <option key={size} value={size}>
-                      {size}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-          ) : null}
-        </div>
-        {yearLines.length === 0 ? (
-          <p className="text-sm text-slate-500">No ledger lines for YA {LEDGER_YA} yet.</p>
-        ) : monthLines.length === 0 ? (
-          <p className="text-sm text-slate-500">No ledger lines in this period.</p>
-        ) : filteredLines.length === 0 ? (
-          <p className="text-sm text-slate-500">No ledger lines match these filters.</p>
-        ) : (
-          <ul className="space-y-2">
-            {pagedLines.items.map((line) => {
-              const attachment = ledgerAttachmentForLine(line, vault);
-              const previewUrl = attachment
-                ? taxUploadUrl(attachment.id)
-                : ledgerDocumentPreviewPath(line) ?? "";
-              return (
-              <li
-                key={line.id}
-                id={`ledger-line-${line.id}`}
-                className="rounded-lg border border-slate-200 bg-white px-4 py-3"
-              >
-                <div className="space-y-2">
-                  <div>
-                    {previewUrl ? (
-                      <a
-                        href={previewUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="font-medium text-brand"
-                      >
-                        {line.description}
-                      </a>
-                    ) : (
-                      <p className="font-medium text-slate-800">{line.description}</p>
-                    )}
-                    <p className="text-sm text-slate-500">
-                      {line.date} · {KIND_LABELS_LEDGER[line.kind]}
-                      {line.relief_type ? ` · ${line.relief_type}` : ""} ·{" "}
-                      {line.source}
-                      {attachment ? ` · ${attachment.original_filename}` : ""}
-                    </p>
-                    {isExpenseLikeKind(line.kind) ? (
-                      <p className="text-sm text-slate-600">
-                        {expenseHeadLabel(line.expense_head)}
-                        {line.statement_description
-                          ? ` · ${line.statement_description}`
-                          : ""}
-                        {` · ${line.claimed ? "Claimed" : "Unclaimed"}`}
-                        {line.claimed && formatClaimedAt(line.claimed_at)
-                          ? ` · ${formatClaimedAt(line.claimed_at)}`
-                          : ""}
-                      </p>
-                    ) : null}
-                    <LedgerLineShareNote
-                      line={line}
-                      profiles={usageProfiles}
-                      assets={assets}
-                    />
-                    {reviewErrors[line.id] ? (
-                      <p className="text-sm text-red-500">{reviewErrors[line.id]}</p>
-                    ) : null}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <p className="font-medium">{formatRm(line.amount)}</p>
-                    {canMarkLedgerLineClaimed(line.kind) ? (
-                      <label className="flex items-center gap-1 text-xs text-slate-600">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(line.claimed)}
-                          disabled={claimingId === line.id}
-                          onChange={(event) => {
-                            if (event.target.checked) {
-                              void handleClaimedChange(line, true);
-                              return;
-                            }
-                            setUnclaimLine(line);
-                          }}
-                        />
-                        Claimed
-                      </label>
-                    ) : null}
-                    {isExpenseLikeKind(line.kind) ? (
-                      <button
-                        type="button"
-                        disabled={
-                          !canAnalyseWithOpenAi(apiKey) || analysingId != null
-                        }
-                        className="text-xs text-brand disabled:opacity-60"
-                        onClick={() => {
-                          void analyseLines([line]);
-                        }}
-                      >
-                        {analysingId === line.id ? "Analysing…" : "Analyse"}
-                      </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      className="text-xs text-brand"
-                      onClick={() => startEdit(line)}
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      disabled={deletingId === line.id}
-                      className="text-xs text-red-400 disabled:opacity-60"
-                      onClick={() => {
-                        void handleDelete(line);
-                      }}
-                    >
-                      {deletingId === line.id ? "Deleting…" : "Delete"}
-                    </button>
-                  </div>
-                </div>
-                {editingId === line.id ? (
-                  <form
-                    className="mt-3 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      void handleEditSave(line);
-                    }}
-                  >
-                    <label className="block text-sm">
-                      <span className="mb-1 block text-slate-600">Date</span>
-                      <input
-                        type="date"
-                        className={inputClass}
-                        value={editForm.date}
-                        onChange={(event) =>
-                          setEditForm((current) => ({
-                            ...current,
-                            date: event.target.value,
-                          }))
-                        }
-                        required
-                      />
-                    </label>
-                    <label className="block text-sm">
-                      <span className="mb-1 block text-slate-600">Description</span>
-                      <input
-                        type="text"
-                        className={inputClass}
-                        value={editForm.description}
-                        onChange={(event) =>
-                          setEditForm((current) => ({
-                            ...current,
-                            description: event.target.value,
-                          }))
-                        }
-                        required
-                      />
-                    </label>
-                    <label className="block text-sm">
-                      <span className="mb-1 block text-slate-600">Amount</span>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        className={inputClass}
-                        value={editForm.amount}
-                        onChange={(event) =>
-                          setEditForm((current) => ({
-                            ...current,
-                            amount: event.target.value,
-                          }))
-                        }
-                        required
-                      />
-                    </label>
-                    <label className="block text-sm">
-                      <span className="mb-1 block text-slate-600">Kind</span>
-                      <select
-                        className={inputClass}
-                        value={editForm.kind}
-                        disabled={WIZARD_LEDGER_KINDS.includes(
-                          line.kind as (typeof WIZARD_LEDGER_KINDS)[number],
-                        )}
-                        onChange={(event) =>
-                          setEditForm((current) => ({
-                            ...current,
-                            kind: event.target.value,
-                            relief_type:
-                              event.target.value === "relief"
-                                ? current.relief_type
-                                : "",
-                            expense_head:
-                              event.target.value === "capital_purchase"
-                                ? "capital_purchase"
-                                : event.target.value === "business_expense"
-                                  ? current.expense_head
-                                  : "",
-                          }))
-                        }
-                      >
-                        {(WIZARD_LEDGER_KINDS.includes(
-                          line.kind as (typeof WIZARD_LEDGER_KINDS)[number],
-                        )
-                          ? [line.kind]
-                          : MANUAL_LEDGER_KINDS
-                        ).map((kind) => (
-                          <option key={kind} value={kind}>
-                            {KIND_LABELS_LEDGER[kind]}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    {(editForm.kind === "business_expense" ||
-                      editForm.kind === "capital_purchase") && (
-                      <>
-                        <label className="block text-sm">
-                          <span className="mb-1 flex items-center gap-2 text-slate-600">
-                            Expense head (optional)
-                            <button
-                              type="button"
-                              className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-slate-300 text-xs font-semibold text-slate-600"
-                              aria-label="Explain expense categories"
-                              onClick={() => setCategoryInfoOpen(true)}
-                            >
-                              i
-                            </button>
-                          </span>
-                          <select
-                            className={inputClass}
-                            value={editForm.expense_head ?? ""}
-                            onChange={(event) =>
-                              setEditForm((current) => ({
-                                ...current,
-                                expense_head: event.target.value,
-                                kind:
-                                  event.target.value === "capital_purchase"
-                                    ? "capital_purchase"
-                                    : current.kind === "capital_purchase" &&
-                                        event.target.value !== "capital_purchase"
-                                      ? "business_expense"
-                                      : current.kind,
-                              }))
-                            }
-                          >
-                            <option value="">Leave blank</option>
-                            {EXPENSE_HEADS.map((head) => (
-                              <option key={head.id} value={head.id}>
-                                {head.label}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="block text-sm">
-                          <span className="mb-1 block text-slate-600">
-                            Statement description
-                          </span>
-                          <input
-                            type="text"
-                            className={inputClass}
-                            value={editForm.statement_description ?? ""}
-                            onChange={(event) =>
-                              setEditForm((current) => ({
-                                ...current,
-                                statement_description: event.target.value,
-                              }))
-                            }
-                          />
-                        </label>
-                      </>
-                    )}
-                    <LedgerLinkFields
-                      form={editForm}
-                      onChange={(patch) => setEditForm((current) => ({ ...current, ...patch }))}
-                      profiles={usageProfiles}
-                      assets={assets}
-                      inputClass={inputClass}
-                    />
-                    {editForm.kind === "relief" && (
-                      <label className="block text-sm">
-                        <span className="mb-1 block text-slate-600">Relief type</span>
-                        <select
-                          className={inputClass}
-                          value={editForm.relief_type ?? ""}
-                          onChange={(event) =>
-                            setEditForm((current) => ({
-                              ...current,
-                              relief_type: event.target.value,
-                            }))
-                          }
-                          required
-                        >
-                          <option value="">Select relief type</option>
-                          {RELIEF_SPEND_FIELDS.map((field) => (
-                            <option key={field.key} value={field.key}>
-                              {field.label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    )}
-                    <div className="flex gap-2">
-                      <button
-                        type="submit"
-                        disabled={editSaving}
-                        className="px-3 py-1.5 rounded-lg bg-brand text-white text-sm font-medium disabled:opacity-60"
-                      >
-                        {editSaving ? "Saving…" : "Save changes"}
-                      </button>
-                      <button
-                        type="button"
-                        className="px-3 py-1.5 rounded-lg border border-slate-200 text-sm"
-                        onClick={() => setEditingId(null)}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </form>
-                ) : null}
-                {reviews
-                  .filter((review) => review.lineId === line.id)
-                  .map((review) => (
-                    <div
-                      key={review.lineId}
-                      className="mt-3 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3"
-                    >
-                      <p className="text-sm text-slate-700">
-                        Current: {expenseHeadLabel(line.expense_head)} ·{" "}
-                        {KIND_LABELS_LEDGER[line.kind]}
-                      </p>
-                      <p className="text-sm text-slate-600">
-                        {review.suggestion.category_valid
-                          ? "Current category looks acceptable."
-                          : "Current category should be reviewed."}{" "}
-                        {review.suggestion.reason}
-                      </p>
-                      <label className="block text-sm">
-                        <span className="mb-1 flex items-center gap-2 text-slate-600">
-                          Suggested expense head
-                          <button
-                            type="button"
-                            className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-slate-300 text-xs font-semibold text-slate-600"
-                            aria-label="Explain expense categories"
-                            onClick={() => setCategoryInfoOpen(true)}
-                          >
-                            i
-                          </button>
-                        </span>
-                        <select
-                          className={inputClass}
-                          value={review.draftHead}
-                          onChange={(event) =>
-                            setReviews((current) =>
-                              current.map((item) =>
-                                item.lineId === review.lineId
-                                  ? { ...item, draftHead: event.target.value }
-                                  : item,
-                              ),
-                            )
-                          }
-                        >
-                          {EXPENSE_HEADS.map((head) => (
-                            <option key={head.id} value={head.id}>
-                              {head.label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="block text-sm">
-                        <span className="mb-1 block text-slate-600">
-                          Statement description
-                        </span>
-                        <input
-                          className={inputClass}
-                          value={review.draftDescription}
-                          onChange={(event) =>
-                            setReviews((current) =>
-                              current.map((item) =>
-                                item.lineId === review.lineId
-                                  ? {
-                                      ...item,
-                                      draftDescription: event.target.value,
-                                    }
-                                  : item,
-                              ),
-                            )
-                          }
-                        />
-                      </label>
-                      <label className="block text-sm">
-                        <span className="mb-1 block text-slate-600">
-                          Suggested kind
-                        </span>
-                        <select
-                          className={inputClass}
-                          value={review.draftKind}
-                          onChange={(event) =>
-                            setReviews((current) =>
-                              current.map((item) =>
-                                item.lineId === review.lineId
-                                  ? {
-                                      ...item,
-                                      draftKind: event.target
-                                        .value as CategoriseSuggestion["suggested_kind"],
-                                    }
-                                  : item,
-                              ),
-                            )
-                          }
-                        >
-                          <option value="business_expense">Business expense</option>
-                          <option value="capital_purchase">Capital purchase</option>
-                          <option value="personal">Personal</option>
-                        </select>
-                      </label>
-                      <ReviewSuggestionHints
-                        suggestion={review.suggestion}
-                        draftKind={review.draftKind}
-                        draftProfileId={review.draftProfileId}
-                        profiles={usageProfiles}
-                        inputClass={inputClass}
-                        onProfileChange={(profileId) =>
-                          setReviews((current) =>
-                            current.map((item) =>
-                              item.lineId === review.lineId
-                                ? { ...item, draftProfileId: profileId }
-                                : item,
-                            ),
-                          )
-                        }
-                      />
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          className="px-3 py-1.5 rounded-lg bg-brand text-white text-sm font-medium"
-                          onClick={() => {
-                            void handleAcceptReview(review);
-                          }}
-                        >
-                          Accept
-                        </button>
-                        <button
-                          type="button"
-                          className="px-3 py-1.5 rounded-lg border border-slate-200 text-sm"
-                          onClick={() =>
-                            setReviews((current) =>
-                              current.filter(
-                                (item) => item.lineId !== review.lineId,
-                              ),
-                            )
-                          }
-                        >
-                          Keep current
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-              </li>
-              );
-            })}
-          </ul>
-        )}
-        {filteredLines.length > 0 ? (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
-            <p>
-              Showing {(pagedLines.page - 1) * pagedLines.pageSize + 1}–
-              {Math.min(pagedLines.page * pagedLines.pageSize, pagedLines.total)} of{" "}
-              {pagedLines.total}
-            </p>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-60"
-                disabled={pagedLines.page <= 1}
-                onClick={() => goToLedgerPage(Math.max(1, pagedLines.page - 1))}
-              >
-                Previous
-              </button>
-              <span>
-                Page {pagedLines.page} of {pagedLines.pageCount}
-              </span>
-              <button
-                type="button"
-                className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-60"
-                disabled={pagedLines.page >= pagedLines.pageCount}
-                onClick={() =>
-                  goToLedgerPage(Math.min(pagedLines.pageCount, pagedLines.page + 1))
-                }
-              >
-                Next
-              </button>
-            </div>
-          </div>
-        ) : null}
-      </section>
-
-      <section id="add-line" className="mb-8">
-        <h2 className="text-lg font-semibold mb-3">Add a line</h2>
-        <form
-          className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            handleManualSave();
-          }}
-        >
-          <label className="block text-sm">
-            <span className="mb-1 block text-slate-600">Date</span>
-            <input
-              type="date"
-              className={inputClass}
-              value={form.date}
-              onChange={(event) =>
-                setForm((current) => ({ ...current, date: event.target.value }))
-              }
-              required
-            />
-          </label>
-          <label className="block text-sm">
-            <span className="mb-1 block text-slate-600">Description</span>
-            <input
-              type="text"
-              className={inputClass}
-              value={form.description}
-              onChange={(event) =>
-                setForm((current) => ({
-                  ...current,
-                  description: event.target.value,
-                }))
-              }
-              required
-            />
-          </label>
-          <label className="block text-sm">
-            <span className="mb-1 block text-slate-600">Amount</span>
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              className={inputClass}
-              value={form.amount}
-              onChange={(event) =>
-                setForm((current) => ({ ...current, amount: event.target.value }))
-              }
-              required
-            />
-          </label>
-          <label className="block text-sm">
-            <span className="mb-1 block text-slate-600">Kind</span>
-            <select
-              className={inputClass}
-              value={form.kind}
-              onChange={(event) =>
-                setForm((current) => ({
-                  ...current,
-                  kind: event.target.value,
-                  relief_type:
-                    event.target.value === "relief" ? current.relief_type : "",
-                  expense_head:
-                    event.target.value === "capital_purchase"
-                      ? "capital_purchase"
-                      : event.target.value === "business_expense"
-                        ? current.expense_head
-                        : "",
-                }))
-              }
-              required
-            >
-              {MANUAL_LEDGER_KINDS.map((kind) => (
-                <option key={kind} value={kind}>
-                  {KIND_LABELS_LEDGER[kind]}
-                </option>
-              ))}
-            </select>
-          </label>
-          {(form.kind === "business_expense" ||
-            form.kind === "capital_purchase") && (
-            <label className="block text-sm">
-              <span className="mb-1 flex items-center gap-2 text-slate-600">
-                Expense head (optional)
-                <button
-                  type="button"
-                  className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-slate-300 text-xs font-semibold text-slate-600"
-                  aria-label="Explain expense categories"
-                  onClick={() => setCategoryInfoOpen(true)}
-                >
-                  i
-                </button>
-              </span>
-              <select
-                className={inputClass}
-                value={form.expense_head ?? ""}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    expense_head: event.target.value,
-                    kind:
-                      event.target.value === "capital_purchase"
-                        ? "capital_purchase"
-                        : current.kind === "capital_purchase" &&
-                            event.target.value !== "capital_purchase"
-                          ? "business_expense"
-                          : current.kind,
-                  }))
-                }
-              >
-                <option value="">Leave blank</option>
-                {EXPENSE_HEADS.map((head) => (
-                  <option key={head.id} value={head.id}>
-                    {head.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <LedgerLinkFields
-            form={form}
-            onChange={(patch) => setForm((current) => ({ ...current, ...patch }))}
-            profiles={usageProfiles}
-            assets={assets}
-            inputClass={inputClass}
-          />
-          <label className="block text-sm">
-            <span className="mb-1 block text-slate-600">
-              Attachment / evidence (optional)
-            </span>
-            <input
-              ref={attachmentInputRef}
-              type="file"
-              accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
-              className={inputClass}
-              onChange={(event) =>
-                setAttachment(event.target.files?.[0] ?? null)
-              }
-            />
-            <span className="mt-1 block text-xs text-slate-500">
-              PDF, JPG, PNG, or WEBP up to 10 MB. The file is stored in the vault
-              and linked to this line.
-            </span>
-            {attachment ? (
-              <span className="mt-1 block text-xs text-slate-600">
-                Selected: {attachment.name}
-              </span>
-            ) : null}
-          </label>
-          {form.kind === "relief" && (
-            <label className="block text-sm">
-              <span className="mb-1 block text-slate-600">Relief type</span>
-              <select
-                className={inputClass}
-                value={form.relief_type ?? ""}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    relief_type: event.target.value,
-                  }))
-                }
-                required
-              >
-                <option value="">Select relief type</option>
-                {RELIEF_SPEND_FIELDS.map((field) => (
-                  <option key={field.key} value={field.key}>
-                    {field.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <p className="text-sm text-slate-500">{WIZARD_LEDGER_KIND_COPY}</p>
-          <button
-            type="submit"
-            disabled={saving}
-            className="px-4 py-2 rounded-lg bg-brand text-white text-sm font-medium disabled:opacity-60"
-          >
-            {saving ? "Saving…" : "Save line"}
-          </button>
-        </form>
-      </section>
-
-      <section className="mb-8">
-        <details className="group rounded-lg border border-slate-200 bg-white">
-          <summary className="cursor-pointer list-none px-4 py-3 text-lg font-semibold text-slate-800 [&::-webkit-details-marker]:hidden">
-            <span className="flex items-center justify-between gap-3">
-              <span>
-                Import invoices and receipts
-                {importItems.length > 0 ? ` (${importItems.length})` : ""}
-              </span>
-              <span className="text-sm font-normal text-slate-500 group-open:hidden">
-                Expand
-              </span>
-              <span className="hidden text-sm font-normal text-slate-500 group-open:inline">
-                Collapse
-              </span>
-            </span>
-          </summary>
-          <div className="border-t border-slate-200 px-4 py-3">
-            <p className="text-sm text-slate-600 mb-3">
-              Saved YA {LEDGER_YA} invoices and receipts that are not yet imported
-              can be added as business income.
-            </p>
-            {!hasBusiness ? (
-              <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-                {FORM_BE_IMPORT_BLOCKED}
-              </p>
-            ) : null}
-            {duplicate && (
-              <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-                {duplicate.reason}
-                {duplicate.existingLineId ? (
-                  <>
-                    {" "}
-                    <a
-                      href={`#ledger-line-${duplicate.existingLineId}`}
-                      className="font-medium text-brand"
-                    >
-                      View existing line
-                    </a>
-                  </>
-                ) : null}
-              </p>
-            )}
-            {importItems.length === 0 ? (
-              <p className="text-sm text-slate-500">
-                No saved invoices or receipts to import.
-              </p>
-            ) : (
-              <ul className="space-y-2">
-                {importItems.map((item) => {
-                  const kindLabel =
-                    KIND_LABELS[item.doc.kind as DocumentKind] ?? item.doc.kind;
-                  return (
-                    <li
-                      key={item.doc.id}
-                      className="rounded-lg border border-slate-200 bg-white px-4 py-3"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
-                          <p className="font-medium text-slate-800">
-                            {kindLabel} {item.doc.number}
-                          </p>
-                          <p className="text-sm text-slate-500">
-                            {item.doc.issue_date} · {formatRm(importAmount(item.doc))}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={!hasBusiness || importingId === item.doc.id}
-                          className="px-3 py-1.5 rounded-lg bg-brand text-white text-sm font-medium disabled:opacity-60"
-                          onClick={() => handleImport(item.doc)}
-                        >
-                          {importingId === item.doc.id ? "Importing…" : "Import"}
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            <p className="mt-4 text-sm">
-              <Link to="/documents" className="text-brand font-medium">
-                Open documents
-              </Link>
-            </p>
-          </div>
-        </details>
-      </section>
-
-      <section>
-        <h2 className="text-lg font-semibold mb-3">Import self-billed expenses</h2>
-        <p className="text-sm text-slate-600 mb-3">
-          Ready YA {LEDGER_YA} self-billed invoices that are not yet imported
-          can be added as business expenses. The PDF is stored in the vault.
-        </p>
-        {!hasBusiness ? (
-          <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-            {FORM_BE_SELF_BILLED_IMPORT_BLOCKED}
-          </p>
-        ) : null}
-        {duplicate && (
-          <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-            {duplicate.reason}
-            {duplicate.existingLineId ? (
-              <>
-                {" "}
-                <a
-                  href={`#ledger-line-${duplicate.existingLineId}`}
-                  className="font-medium text-brand"
-                >
-                  View existing line
-                </a>
-              </>
-            ) : null}
-          </p>
-        )}
-        {selfBilledImportItems.length === 0 ? (
-          <p className="text-sm text-slate-500">
-            No ready self-billed invoices to import.
-          </p>
-        ) : (
-          <ul className="space-y-2">
-            {selfBilledImportItems.map((item) => (
-              <li
-                key={item.invoice.id}
-                className="rounded-lg border border-slate-200 bg-white px-4 py-3"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <p className="font-medium text-slate-800">
-                      Self-billed {item.invoice.number}
-                    </p>
-                    <p className="text-sm text-slate-500">
-                      {item.invoice.issue_date} ·{" "}
-                      {formatRm(item.invoice.total_payable_amount)}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={!hasBusiness || importingId === item.invoice.id}
-                    className="px-3 py-1.5 rounded-lg bg-brand text-white text-sm font-medium disabled:opacity-60"
-                    onClick={() => handleSelfBilledImport(item.invoice.id)}
-                  >
-                    {importingId === item.invoice.id ? "Importing…" : "Import"}
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-        <p className="mt-4 text-sm">
-          <Link to="/self-billed" className="text-brand font-medium">
-            Open self-billed invoices
-          </Link>
-        </p>
-      </section>
     </div>
   );
 }
