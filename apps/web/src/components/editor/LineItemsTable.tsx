@@ -1,9 +1,9 @@
-import type { LineItemInput } from "@easy-invoice/shared";
+import type { LineItemInput } from "@yisuan/shared";
 import {
   formatAmount,
   LINE_ITEM_MONTHS,
   lineItemYearOptions,
-} from "@easy-invoice/shared";
+} from "@yisuan/shared";
 import {
   applyLineItemPreset,
   findLineItemPreset,

@@ -8,7 +8,7 @@ import {
   type UsageProfile,
   type UsageProfileKind,
   type UsageYear,
-} from "@easy-invoice/tax";
+} from "@yisuan/tax";
 
 const ASSET_CLASSES: AssetClass[] = [
   "motor_vehicle",

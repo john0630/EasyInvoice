@@ -8,7 +8,7 @@ import {
   type StatementResult,
   type TaxAsset,
   type UsageProfile,
-} from "@easy-invoice/tax";
+} from "@yisuan/tax";
 import type { TaxBooks, TaxLedgerLine, TaxYearFile } from "./taxStorage";
 
 export type CapitalAllowanceSource = "register" | "manual_override" | "none";

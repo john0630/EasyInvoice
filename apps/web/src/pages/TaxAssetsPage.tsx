@@ -12,7 +12,7 @@ import {
   type UsageProfile,
   type UsageProfileKind,
   type UsageYear,
-} from "@easy-invoice/tax";
+} from "@yisuan/tax";
 import { AssetAssistant } from "@/components/tax/AssetAssistant";
 import { WizardField, WizardHelp, wizardInputClass } from "@/components/tax/TaxWizardUi";
 import { useAuth } from "@/hooks/useAuth";

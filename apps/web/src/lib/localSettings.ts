@@ -1,4 +1,4 @@
-import type { DocumentKind } from "@easy-invoice/shared";
+import type { DocumentKind } from "@yisuan/shared";
 import type { OrganizationSettings } from "./supabase";
 import { schedulePersist } from "./localDataSync";
 

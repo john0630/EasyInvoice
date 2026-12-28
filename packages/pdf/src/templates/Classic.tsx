@@ -13,7 +13,7 @@ import {
   hasNotesContent,
   formatLineItemDescription,
   type DocumentKind,
-} from "@easy-invoice/shared";
+} from "@yisuan/shared";
 import type { PdfDocumentData } from "../types";
 
 const styles = StyleSheet.create({
@@ -37,7 +37,7 @@ const styles = StyleSheet.create({
   grandTotal: { fontFamily: "Helvetica-Bold", fontSize: 12, marginTop: 4 },
 });
 
-import { formatDate as formatDocumentDate } from "@easy-invoice/shared";
+import { formatDate as formatDocumentDate } from "@yisuan/shared";
 
 function formatDate(d?: string) {
   return d ? formatDocumentDate(d) : "";

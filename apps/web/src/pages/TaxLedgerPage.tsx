@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import { KIND_LABELS, type DocumentKind } from "@easy-invoice/shared";
+import { KIND_LABELS, type DocumentKind } from "@yisuan/shared";
 import {
   EXPENSE_HEADS,
   UNCATEGORISED_EXPENSE_LABEL,
@@ -9,7 +9,7 @@ import {
   expenseHeadLabel,
   type TaxAsset,
   type UsageProfile,
-} from "@easy-invoice/tax";
+} from "@yisuan/tax";
 import { LedgerLineShareNote } from "@/components/tax/LedgerLineShareNote";
 import { LedgerLinkFields } from "@/components/tax/LedgerLinkFields";
 import { ReviewSuggestionHints } from "@/components/tax/ReviewSuggestionHints";

@@ -4,7 +4,7 @@ import {
   validateDocument,
   type DocumentFormData,
   type DocumentKind,
-} from "@easy-invoice/shared";
+} from "@yisuan/shared";
 import {
   isSupabaseConfigured,
   supabase,

@@ -21,7 +21,7 @@ describe("file backup pack and restore", () => {
   });
 
   function makeDataDir(): string {
-    const dir = mkdtempSync(path.join(tmpdir(), "easyinvoice-backup-"));
+    const dir = mkdtempSync(path.join(tmpdir(), "yisuan-backup-"));
     dirs.push(dir);
     mkdirSync(path.join(dir, "tax-uploads", "2026", "supporting"), {
       recursive: true,
@@ -61,7 +61,7 @@ describe("file backup pack and restore", () => {
       new Date("2026-12-23T02:00:00.000Z"),
     );
     const zip = await JSZip.loadAsync(packed.buffer);
-    expect(packed.filename).toMatch(/^easyinvoice-backup-/);
+    expect(packed.filename).toMatch(/^yisuan-backup-/);
     expect(zip.file("data/documents.json")).toBeTruthy();
     expect(
       zip.file("data/tax-uploads/2026/supporting/vault-1-receipt.pdf"),
@@ -77,7 +77,7 @@ describe("file backup pack and restore", () => {
     const sourceDir = makeDataDir();
     const packed = await packLocalDataBackup(sourceDir);
 
-    const targetDir = mkdtempSync(path.join(tmpdir(), "easyinvoice-restore-"));
+    const targetDir = mkdtempSync(path.join(tmpdir(), "yisuan-restore-"));
     dirs.push(targetDir);
     mkdirSync(path.join(targetDir, "tax-uploads"), { recursive: true });
     writeFileSync(
@@ -106,7 +106,7 @@ describe("file backup pack and restore", () => {
     const bytes = Buffer.from(await zip.generateAsync({ type: "uint8array" }));
 
     await expect(restoreLocalDataBackup(dataDir, bytes)).rejects.toThrow(
-      /EasyInvoice backup/i,
+      /YiSuan backup/i,
     );
     expect(JSON.parse(readFileSync(path.join(dataDir, "documents.json"), "utf8"))).toEqual(
       [{ id: "doc-file" }],

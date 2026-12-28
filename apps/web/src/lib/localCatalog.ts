@@ -1,5 +1,5 @@
-import type { DocumentFormData, DocumentKind, LineItemInput } from "@easy-invoice/shared";
-import { hasNotesContent, notesToPlainText, previousMonthPeriod } from "@easy-invoice/shared";
+import type { DocumentFormData, DocumentKind, LineItemInput } from "@yisuan/shared";
+import { hasNotesContent, notesToPlainText, previousMonthPeriod } from "@yisuan/shared";
 import {
   assignDocumentNumber,
   defaultDocumentNumbering,

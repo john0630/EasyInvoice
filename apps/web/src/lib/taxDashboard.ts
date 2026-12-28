@@ -15,7 +15,7 @@ import {
   type StatementResult,
   type TaxComputationResult,
   type TaxForm,
-} from "@easy-invoice/tax";
+} from "@yisuan/tax";
 import {
   DEFAULT_YA,
   combinedReliefSpend,

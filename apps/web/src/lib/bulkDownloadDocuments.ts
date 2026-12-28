@@ -1,5 +1,5 @@
 import JSZip from "jszip";
-import { calculateTotals, type DocumentFormData } from "@easy-invoice/shared";
+import { calculateTotals, type DocumentFormData } from "@yisuan/shared";
 import { sellerFromSettings } from "@/lib/documentDefaults";
 import {
   businessToSeller,

@@ -10,7 +10,7 @@ import {
   validateSelfBilledInvoice,
   type SelfBilledInvoice,
   type SelfBilledIssue,
-} from "@easy-invoice/shared";
+} from "@yisuan/shared";
 import { SelfBilledEditor } from "@/components/selfBilled/SelfBilledEditor";
 import { SelfBilledPreview } from "@/components/selfBilled/SelfBilledPreview";
 import { useAuth } from "@/hooks/useAuth";

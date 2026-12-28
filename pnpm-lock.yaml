@@ -14,13 +14,13 @@ importers:
 
   apps/web:
     dependencies:
-      '@easy-invoice/pdf':
+      '@yisuan/pdf':
         specifier: workspace:*
         version: link:../../packages/pdf
-      '@easy-invoice/shared':
+      '@yisuan/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@easy-invoice/tax':
+      '@yisuan/tax':
         specifier: workspace:*
         version: link:../../packages/tax
       '@react-pdf/renderer':
@@ -111,7 +111,7 @@ importers:
 
   packages/pdf:
     dependencies:
-      '@easy-invoice/shared':
+      '@yisuan/shared':
         specifier: workspace:*
         version: link:../shared
       '@react-pdf/renderer':

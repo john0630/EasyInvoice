@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { YA2026_CAPITAL_ALLOWANCE, assetYearOf, odometerBusinessPct, type TaxAsset } from "@easy-invoice/tax";
+import { YA2026_CAPITAL_ALLOWANCE, assetYearOf, odometerBusinessPct, type TaxAsset } from "@yisuan/tax";
 import { WizardField, WizardHelp, wizardInputClass } from "@/components/tax/TaxWizardUi";
 import { useBackdropClose } from "@/hooks/useBackdropClose";
 import {

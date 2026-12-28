@@ -1,6 +1,6 @@
-# EasyInvoice
+# YiSuan 易算
 
-EasyInvoice is a Malaysia-focused workspace for resident individual tax records and small-business documents. The homepage is the YA 2026 tax dashboard. Proforma invoices, invoices, receipts, and self-billed invoices stay available under Documents and Self-billed.
+YiSuan (formerly EasyInvoice) is a Malaysia-focused workspace for resident individual tax records and small-business documents. The homepage is the YA 2026 tax dashboard. Proforma invoices, invoices, receipts, and self-billed invoices stay available under Documents and Self-billed.
 
 Inspired by [Invoice Home](https://invoicehome.com/) with a focused scope: three document types, professional templates, optional cloud storage via Supabase, and a YA 2026 tax file for Form BE or Form B.
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { UsageProfile } from "@easy-invoice/tax";
+import type { UsageProfile } from "@yisuan/tax";
 import {
   LEDGER_PAGE_SIZES,
   LEDGER_YA,

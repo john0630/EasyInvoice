@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { KIND_LABELS, type DocumentKind } from "@easy-invoice/shared";
+import { KIND_LABELS, type DocumentKind } from "@yisuan/shared";
 
 const kinds: { kind: DocumentKind; desc: string; color: string }[] = [
   {

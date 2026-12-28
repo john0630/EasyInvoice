@@ -1,4 +1,4 @@
-import { isExpenseHead } from "@easy-invoice/tax";
+import { isExpenseHead } from "@yisuan/tax";
 import { isSupabaseConfigured, supabase } from "./supabase";
 import {
   getLocalSelfBilledInvoice,

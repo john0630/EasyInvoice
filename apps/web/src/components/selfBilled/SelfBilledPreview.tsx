@@ -6,7 +6,7 @@ import {
   lineTaxAmount,
   lineTaxableAmount,
   type SelfBilledInvoice,
-} from "@easy-invoice/shared";
+} from "@yisuan/shared";
 
 export function SelfBilledPreview({ form }: { form: SelfBilledInvoice }) {
   const totals = calculateSelfBilledTotals(form.line_items);

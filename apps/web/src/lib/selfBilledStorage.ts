@@ -3,7 +3,7 @@ import {
   calculateSelfBilledTotals,
   type SelfBilledInvoice,
   type SelfBilledTotals,
-} from "@easy-invoice/shared";
+} from "@yisuan/shared";
 import { schedulePersist } from "./localDataSync";
 import {
   getActiveBusiness,

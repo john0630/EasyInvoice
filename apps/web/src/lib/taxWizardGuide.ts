@@ -1,4 +1,4 @@
-import { YA2026_RELIEF_CAPS } from "@easy-invoice/tax";
+import { YA2026_RELIEF_CAPS } from "@yisuan/tax";
 import { RELIEF_SPEND_FIELDS } from "./taxProfileDefaults";
 
 export const WIZARD_STEP_COUNT = 7;

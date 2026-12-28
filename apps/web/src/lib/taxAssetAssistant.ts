@@ -20,7 +20,7 @@ import {
   type UsageProfile,
   type UsageYear,
   type VehicleCondition,
-} from "@easy-invoice/tax";
+} from "@yisuan/tax";
 import { profileKindForAsset, upsertUsageYear } from "./taxAssetRecords";
 import type { TaxLedgerLine, TaxState } from "./taxStorage";
 

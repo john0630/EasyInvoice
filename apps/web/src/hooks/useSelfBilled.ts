@@ -3,7 +3,7 @@ import {
   calculateSelfBilledTotals,
   type SelfBilledInvoice,
   type SelfBilledSupplier,
-} from "@easy-invoice/shared";
+} from "@yisuan/shared";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import {
   deleteLocalSelfBilledInvoice,

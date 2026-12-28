@@ -3,7 +3,7 @@ import type {
   AssetOwnership,
   NonDeductibleReason,
   UsageProfileKind,
-} from "@easy-invoice/tax";
+} from "@yisuan/tax";
 
 export const ASSET_CLASS_OPTIONS: { id: AssetClass; label: string; examples: string }[] = [
   { id: "motor_vehicle", label: "Motor vehicle", examples: "Car, van, lorry, motorcycle" },

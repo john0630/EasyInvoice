@@ -1,6 +1,6 @@
-import { calculateSelfBilledTotals } from "@easy-invoice/shared";
-import { isExpenseHead } from "@easy-invoice/tax";
-import type { SelfBilledPdfData } from "@easy-invoice/pdf";
+import { calculateSelfBilledTotals } from "@yisuan/shared";
+import { isExpenseHead } from "@yisuan/tax";
+import type { SelfBilledPdfData } from "@yisuan/pdf";
 import { buildPdfFilename, renderSelfBilledPdfBlob } from "./downloadPdf";
 import { issueDateYear, type ImportLedgerRef } from "./taxImport";
 import {

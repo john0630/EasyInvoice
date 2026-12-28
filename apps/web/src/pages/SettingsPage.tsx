@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import { formatAmount, hasNotesContent } from "@easy-invoice/shared";
+import { formatAmount, hasNotesContent } from "@yisuan/shared";
 import { NotesContent } from "@/components/NotesContent";
 import { NotesEditor } from "@/components/editor/NotesEditor";
 import type { SavedLineItemPreset, SavedNotePreset } from "@/lib/localCatalog";
@@ -103,7 +103,7 @@ export function SettingsPage() {
       file.type === "application/zip" ||
       file.type === "application/x-zip-compressed";
     if (!isZip) {
-      toast.error("Choose an EasyInvoice backup zip");
+      toast.error("Choose a YiSuan backup zip");
       return;
     }
     setInspectingBackup(true);
@@ -875,7 +875,7 @@ export function SettingsPage() {
             <div className="space-y-2">
               <h2 className="text-sm font-semibold text-slate-700">Restore</h2>
               <p className="text-sm text-slate-500 leading-relaxed">
-                Choose a previously downloaded EasyInvoice backup zip. Restore
+                Choose a previously downloaded YiSuan backup zip. Restore
                 replaces the current local workspace. A safety backup of the
                 current data downloads first so you can undo a bad restore.
               </p>

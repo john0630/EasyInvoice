@@ -17,8 +17,8 @@ import {
   type TaxPcbRebateZakatPdfData,
   type TaxReliefSchedulePdfData,
   type TaxStatementsPdfData,
-} from "@easy-invoice/pdf";
-import type { TemplateId } from "@easy-invoice/shared";
+} from "@yisuan/pdf";
+import type { TemplateId } from "@yisuan/shared";
 
 export function buildPdfFilename(documentNumber: string, issueDate: string): string {
   const safeNumber = (documentNumber.trim() || "draft").replace(/[/\\?%*:|"<>]/g, "-");

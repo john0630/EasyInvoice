@@ -1,4 +1,4 @@
-import type { SelfBilledSupplier } from "@easy-invoice/shared";
+import type { SelfBilledSupplier } from "@yisuan/shared";
 import { schedulePersist } from "./localDataSync";
 
 const SUPPLIERS_KEY = "easy-invoice-local-suppliers";

@@ -1,7 +1,7 @@
 import type {
   ReliefProfile,
   TaxDependent,
-} from "@easy-invoice/tax";
+} from "@yisuan/tax";
 import type {
   TaxBooks,
   TaxDependentRecord,

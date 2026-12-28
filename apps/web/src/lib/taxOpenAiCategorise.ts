@@ -5,7 +5,7 @@ import {
   type AssetClass,
   type ExpenseHead,
   type UsageProfileKind,
-} from "@easy-invoice/tax";
+} from "@yisuan/tax";
 import { taxTreatmentForKind } from "./taxLedgerPage";
 import type { TaxLedgerKind, TaxLedgerLine } from "./taxStorage";
 

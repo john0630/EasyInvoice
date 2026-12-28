@@ -8,7 +8,7 @@ import {
   resolveTaxForm,
   YA2026_DONATION_LIMIT_RATE,
   YA2026_RELIEF_CAPS,
-} from "@easy-invoice/tax";
+} from "@yisuan/tax";
 import { TaxBusinessBooksGuide } from "@/components/tax/TaxBusinessBooksGuide";
 import { TaxHousingReliefCard } from "@/components/tax/TaxHousingReliefCard";
 import {

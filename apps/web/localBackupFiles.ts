@@ -4,6 +4,7 @@ import path from "node:path";
 import JSZip from "jszip";
 import { emptySnapshot, normalizeSnapshot } from "./src/lib/localDataTypes";
 import {
+  LOCAL_BACKUP_APP,
   LOCAL_BACKUP_JSON_FILES,
   backupFilename,
   isAllowedVaultBackupPath,
@@ -91,7 +92,7 @@ export async function packLocalDataBackup(
   );
 
   const manifest: LocalBackupManifest = {
-    app: "EasyInvoice",
+    app: LOCAL_BACKUP_APP,
     kind: "local-backup",
     version: 1,
     createdAt: now.toISOString(),
@@ -142,7 +143,7 @@ export async function restoreLocalDataBackup(
 ): Promise<void> {
   const parsed = await readBackupZip(zipBytes);
   const jsonFiles = snapshotToBackupJson(parsed.snapshot);
-  const staging = fs.mkdtempSync(path.join(os.tmpdir(), "easyinvoice-restore-"));
+  const staging = fs.mkdtempSync(path.join(os.tmpdir(), "yisuan-restore-"));
   const rollback = `${dataDir}.rollback-${process.pid}-${Date.now()}`;
 
   try {

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import type { StatementResult } from "@easy-invoice/tax";
+import type { StatementResult } from "@yisuan/tax";
 import { AssetAssistant } from "@/components/tax/AssetAssistant";
 import { WizardField, WizardHelp, wizardInputClass } from "@/components/tax/TaxWizardUi";
 import { VehicleGuideExample } from "@/components/tax/VehicleGuideExample";

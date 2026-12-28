@@ -5,7 +5,7 @@ import {
   isLedgerImportDoc,
   KIND_LABELS,
   type DocumentKind,
-} from "@easy-invoice/shared";
+} from "@yisuan/shared";
 import { useAuth } from "@/hooks/useAuth";
 import { useOrganization } from "@/hooks/useOrganization";
 import { useDocumentOps } from "@/hooks/useDocument";

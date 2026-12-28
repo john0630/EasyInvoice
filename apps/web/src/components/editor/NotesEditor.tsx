@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { normalizeNotesHtml } from "@easy-invoice/shared";
+import { normalizeNotesHtml } from "@yisuan/shared";
 
 type Props = {
   value: string;

@@ -1,8 +1,8 @@
 {
-  "name": "easy-invoice",
+  "name": "yisuan",
   "private": true,
   "scripts": {
-    "dev": "pnpm --filter @easy-invoice/web dev",
+    "dev": "pnpm --filter @yisuan/web dev",
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "lint": "pnpm -r lint"

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { expenseHeadLabel } from "@easy-invoice/tax";
+import { expenseHeadLabel } from "@yisuan/tax";
 import { RELIEF_SPEND_FIELDS } from "@/lib/taxProfileDefaults";
 import { loadTaxState, type TaxVaultFile } from "@/lib/taxStorage";
 import {

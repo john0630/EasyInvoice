@@ -5,7 +5,7 @@ import {
   type EngineLedgerLine,
   type TaxAsset,
   type UsageProfile,
-} from "@easy-invoice/tax";
+} from "@yisuan/tax";
 
 const YA = 2026;
 const BUSINESS_PCT = 70;

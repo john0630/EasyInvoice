@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { TaxAsset, UsageProfile } from "@easy-invoice/tax";
+import type { TaxAsset, UsageProfile } from "@yisuan/tax";
 import { emptyTaxProfile, emptyTaxYear } from "./taxProfileDefaults";
 import {
   buildStatementsPage,

@@ -1,5 +1,5 @@
-import type { DocumentFormData } from "@easy-invoice/shared";
-import { calculateTotals } from "@easy-invoice/shared";
+import type { DocumentFormData } from "@yisuan/shared";
+import { calculateTotals } from "@yisuan/shared";
 import type { DbDocument, DbLineItem } from "./supabase";
 import {
   assignLocalDocumentNumber,

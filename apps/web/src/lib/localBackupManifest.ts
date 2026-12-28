@@ -1,5 +1,9 @@
+export const LOCAL_BACKUP_APP = "YiSuan";
+/** Backups written before the rename carry the old app name and must still restore. */
+const LEGACY_BACKUP_APPS = new Set(["EasyInvoice"]);
+
 export type LocalBackupManifest = {
-  app: "EasyInvoice";
+  app: typeof LOCAL_BACKUP_APP | "EasyInvoice";
   kind: "local-backup";
   version: 1;
   createdAt: string;
@@ -43,7 +47,7 @@ export function isLocalBackupManifest(
   if (!value || typeof value !== "object") return false;
   const v = value as Record<string, unknown>;
   return (
-    v.app === "EasyInvoice" &&
+    (v.app === LOCAL_BACKUP_APP || LEGACY_BACKUP_APPS.has(v.app as string)) &&
     v.kind === "local-backup" &&
     v.version === 1 &&
     typeof v.createdAt === "string" &&
@@ -57,10 +61,10 @@ export function parseLocalBackupManifest(raw: string): LocalBackupManifest {
   try {
     parsed = JSON.parse(raw) as unknown;
   } catch {
-    throw new Error("Not an EasyInvoice backup");
+    throw new Error("Not a YiSuan backup");
   }
   if (!isLocalBackupManifest(parsed)) {
-    throw new Error("Not an EasyInvoice backup");
+    throw new Error("Not a YiSuan backup");
   }
   return parsed;
 }
@@ -76,8 +80,8 @@ export function backupFilename(
   const minutes = String(now.getMinutes()).padStart(2, "0");
   const stamp = `${year}-${month}-${day}-${hours}${minutes}`;
   return kind === "safety"
-    ? `easyinvoice-safety-backup-${stamp}.zip`
-    : `easyinvoice-backup-${stamp}.zip`;
+    ? `yisuan-safety-backup-${stamp}.zip`
+    : `yisuan-backup-${stamp}.zip`;
 }
 
 export function normalizeBackupZipPath(entryPath: string): string {

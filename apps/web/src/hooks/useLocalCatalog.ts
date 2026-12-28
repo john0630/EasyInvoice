@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { DocumentFormData } from "@easy-invoice/shared";
+import type { DocumentFormData } from "@yisuan/shared";
 import {
   addBusiness,
   businessToSeller,

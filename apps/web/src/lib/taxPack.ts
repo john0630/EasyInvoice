@@ -5,7 +5,7 @@ import {
   type TaxCreditsInput,
   type TaxComputationResult,
   type TaxForm,
-} from "@easy-invoice/tax";
+} from "@yisuan/tax";
 import { DEFAULT_YA } from "./taxProfileDefaults";
 import {
   buildDashboard,

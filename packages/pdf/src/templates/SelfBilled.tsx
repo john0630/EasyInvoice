@@ -7,7 +7,7 @@ import {
   lineTaxableAmount,
   type SelfBilledInvoice,
   type SelfBilledTotals,
-} from "@easy-invoice/shared";
+} from "@yisuan/shared";
 
 export type SelfBilledPdfData = SelfBilledInvoice & {
   totals: SelfBilledTotals;

@@ -3,7 +3,7 @@ import {
   lineNeedsUsageProfile,
   splitLine,
   type UsageProfile,
-} from "@easy-invoice/tax";
+} from "@yisuan/tax";
 import { NON_DEDUCTIBLE_REASONS } from "./taxAssetRecords";
 import {
   canImportDocument,

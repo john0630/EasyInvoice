@@ -5,7 +5,7 @@ import {
   type NonDeductibleReason,
   type TaxAsset,
   type UsageProfile,
-} from "@easy-invoice/tax";
+} from "@yisuan/tax";
 import { NON_DEDUCTIBLE_LABELS } from "@/lib/taxAssetLabels";
 import type { ManualLedgerInput } from "@/lib/taxLedgerPage";
 

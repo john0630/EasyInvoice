@@ -521,7 +521,7 @@ export function TaxPackPage() {
               {invoicesWithoutPdf.length === 1 ? " has" : "s have"} no PDF in
               the vault yet (
               {invoicesWithoutPdf.map((line) => line.description).join(", ")}).
-              The invoices exist in EasyInvoice, so their PDFs can be generated
+              The invoices exist in YiSuan, so their PDFs can be generated
               and filed as income evidence.
             </p>
             <button

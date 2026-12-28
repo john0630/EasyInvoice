@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import type { TemplateId } from "@easy-invoice/shared";
+import type { TemplateId } from "@yisuan/shared";
 import type { PdfDocumentData } from "./types";
 import { ClassicPdf } from "./templates/Classic";
 import { MinimalPdf } from "./templates/Minimal";

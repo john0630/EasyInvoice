@@ -1,4 +1,4 @@
-import { isRichNotes } from "@easy-invoice/shared";
+import { isRichNotes } from "@yisuan/shared";
 import { sanitizeNotesHtml } from "@/lib/sanitizeNotes";
 
 type Props = {

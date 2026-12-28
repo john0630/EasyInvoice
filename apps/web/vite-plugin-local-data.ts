@@ -658,14 +658,14 @@ function localBackupMiddleware(): Connect.NextHandleFunction {
         return;
       }
       if (body.length === 0) {
-        sendJson(res, 400, { error: "Not an EasyInvoice backup" });
+        sendJson(res, 400, { error: "Not a YiSuan backup" });
         return;
       }
       await restoreLocalDataBackup(DATA_DIR, body);
       sendJson(res, 200, { ok: true });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      const status = /EasyInvoice backup|unsafe path|PDF, JPG, PNG, or WEBP|invalid|valid local snapshot/i.test(
+      const status = /YiSuan backup|unsafe path|PDF, JPG, PNG, or WEBP|invalid|valid local snapshot/i.test(
         message,
       )
         ? 400
@@ -724,7 +724,7 @@ function localDataMiddleware(): Connect.NextHandleFunction {
 
 export function localDataPlugin(): Plugin {
   return {
-    name: "easy-invoice-local-data",
+    name: "yisuan-local-data",
     configureServer(server: ViteDevServer) {
       ensureDataDir();
       fs.mkdirSync(TAX_UPLOAD_ROOT, { recursive: true });

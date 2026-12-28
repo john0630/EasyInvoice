@@ -55,7 +55,7 @@ function interestForYear(terms: FinancedTerms, lines: EngineLedgerLine[], ya: nu
   return round2(lines.length * interestPerInstalment(terms));
 }
 
-/** First YA tracked in EasyInvoice for this asset. */
+/** First YA tracked in YiSuan for this asset. */
 export function trackingStartYa(asset: TaxAsset): number {
   return asset.opening_position?.first_ya ?? yearOf(asset.acquired_on);
 }

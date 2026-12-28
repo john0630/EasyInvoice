@@ -4,7 +4,7 @@ import type {
   PaymentMethod,
   TemplateId,
   Totals,
-} from "@easy-invoice/shared";
+} from "@yisuan/shared";
 
 export interface PdfDocumentData {
   kind: DocumentKind;

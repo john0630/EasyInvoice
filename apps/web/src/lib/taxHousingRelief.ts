@@ -1,4 +1,4 @@
-import { YA2026_RELIEF_CAPS } from "@easy-invoice/tax";
+import { YA2026_RELIEF_CAPS } from "@yisuan/tax";
 
 export const HOUSING_SPA_START = "2025-01-01";
 export const HOUSING_SPA_END = "2027-12-31";

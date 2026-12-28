@@ -5,7 +5,7 @@ import {
   calculateTotals,
   type DocumentFormData,
   type DocumentKind,
-} from "@easy-invoice/shared";
+} from "@yisuan/shared";
 import { DocumentEditor } from "@/components/editor/DocumentEditor";
 import { HtmlPreview } from "@/components/preview/HtmlPreview";
 import { useAuth } from "@/hooks/useAuth";

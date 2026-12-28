@@ -1,5 +1,5 @@
 import * as XLSX from "xlsx";
-import type { LedgerRow } from "@easy-invoice/shared";
+import type { LedgerRow } from "@yisuan/shared";
 
 function excelDateToIso(value: unknown): string | null {
   if (value instanceof Date) {

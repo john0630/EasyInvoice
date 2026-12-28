@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeReliefs } from "@easy-invoice/tax";
+import { computeReliefs } from "@yisuan/tax";
 import {
   ageOnYaEnd,
   emptyTaxProfile,

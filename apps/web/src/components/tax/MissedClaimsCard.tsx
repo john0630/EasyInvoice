@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import type { MissedClaimTarget, MissedClaimsResult } from "@easy-invoice/tax";
+import type { MissedClaimTarget, MissedClaimsResult } from "@yisuan/tax";
 import { formatRm } from "@/lib/taxDashboard";
 
 const TARGET_HREF: Record<MissedClaimTarget, string> = {

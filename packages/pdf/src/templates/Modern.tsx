@@ -5,7 +5,7 @@ import {
   View,
   StyleSheet,
 } from "@react-pdf/renderer";
-import { DOCUMENT_TITLES, formatMoney, formatLineItemDescription } from "@easy-invoice/shared";
+import { DOCUMENT_TITLES, formatMoney, formatLineItemDescription } from "@yisuan/shared";
 import type { PdfDocumentData } from "../types";
 
 const ACCENT = "#2563eb";

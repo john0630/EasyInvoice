@@ -4,7 +4,7 @@ import {
   depreciationForYear,
   hirePurchaseForYear,
   type EngineLedgerLine,
-} from "@easy-invoice/tax";
+} from "@yisuan/tax";
 import {
   assetFromAnswers,
   assistantPreview,

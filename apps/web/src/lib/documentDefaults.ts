@@ -1,5 +1,5 @@
-import type { DocumentFormData, DocumentKind } from "@easy-invoice/shared";
-import { previousMonthPeriod } from "@easy-invoice/shared";
+import type { DocumentFormData, DocumentKind } from "@yisuan/shared";
+import { previousMonthPeriod } from "@yisuan/shared";
 import type { OrganizationSettings } from "./supabase";
 import { DEFAULT_CURRENCY } from "./localSettings";
 

@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import type { UsageProfile } from "@easy-invoice/tax";
+import type { UsageProfile } from "@yisuan/tax";
 import { assetClassLabel, profileKindLabel } from "@/lib/taxAssetLabels";
 import type { CategoriseSuggestion } from "@/lib/taxOpenAiCategorise";
 

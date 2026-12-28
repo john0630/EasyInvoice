@@ -10,7 +10,7 @@ import {
   type TaxComputationResult,
   type TaxForm,
   type UsageProfile,
-} from "@easy-invoice/tax";
+} from "@yisuan/tax";
 import { ASSET_CLASS_STATEMENT_LABELS, profileKindLabel } from "./taxAssetLabels";
 import type { BusinessYear, CapitalAllowanceSource } from "./taxBusinessYear";
 import { buildYaTaxContext, reliefLabel } from "./taxDashboard";

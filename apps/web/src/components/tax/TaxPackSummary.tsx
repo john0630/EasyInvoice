@@ -7,7 +7,7 @@ import {
   taxBrackets,
   taxFromChargeableIncome,
   type TaxBracket,
-} from "@easy-invoice/tax";
+} from "@yisuan/tax";
 import { formatRm } from "@/lib/taxDashboard";
 import type { TaxSummary } from "@/lib/taxPack";
 import {

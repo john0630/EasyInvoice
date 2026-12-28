@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
-import type { DocumentFormData } from "@easy-invoice/shared";
-import { KIND_LABELS } from "@easy-invoice/shared";
+import type { DocumentFormData } from "@yisuan/shared";
+import { KIND_LABELS } from "@yisuan/shared";
 import { CURRENCIES } from "@/lib/localSettings";
 import { LineItemsTable } from "./LineItemsTable";
 import { NotesEditor } from "./NotesEditor";
 import { Switch } from "@/components/Switch";
-import { hasNotesContent } from "@easy-invoice/shared";
+import { hasNotesContent } from "@yisuan/shared";
 import {
   notePresetLabel,
   type SavedBusiness,

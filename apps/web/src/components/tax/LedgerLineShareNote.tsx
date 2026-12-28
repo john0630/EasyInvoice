@@ -3,7 +3,7 @@ import {
   interestPerInstalment,
   type TaxAsset,
   type UsageProfile,
-} from "@easy-invoice/tax";
+} from "@yisuan/tax";
 import { NON_DEDUCTIBLE_LABELS } from "@/lib/taxAssetLabels";
 import { formatRm } from "@/lib/taxDashboard";
 import { ledgerLineShare } from "@/lib/taxLedgerPage";

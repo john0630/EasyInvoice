@@ -5,7 +5,7 @@ import {
   YA2026_REBATE,
   YA2026_REBATE_CHARGEABLE_LIMIT,
   taxBrackets,
-} from "@easy-invoice/tax";
+} from "@yisuan/tax";
 import { formatRm } from "./taxDashboard";
 import type { TaxSummary, TaxSummaryBusiness } from "./taxPack";
 

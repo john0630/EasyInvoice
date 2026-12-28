@@ -10,8 +10,8 @@ import {
   type SelfBilledIssue,
   type SelfBilledLineItem,
   type SupplierType,
-} from "@easy-invoice/shared";
-import { EXPENSE_HEADS } from "@easy-invoice/tax";
+} from "@yisuan/shared";
+import { EXPENSE_HEADS } from "@yisuan/tax";
 import { CURRENCIES } from "@/lib/localSettings";
 import type { SavedBusiness } from "@/lib/localCatalog";
 import type { SavedSupplier } from "@/lib/selfBilledSuppliers";

@@ -5,7 +5,7 @@ import {
   type TaxAsset,
   type TaxForm,
   type UsageProfile,
-} from "@easy-invoice/tax";
+} from "@yisuan/tax";
 import { BROWSER_KEYS } from "./localDataTypes";
 import {
   NON_DEDUCTIBLE_REASONS,

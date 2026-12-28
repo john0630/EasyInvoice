@@ -11,7 +11,7 @@ import {
   previewInvoiceTotal,
   type LedgerImportOptions,
   type LedgerRow,
-} from "@easy-invoice/shared";
+} from "@yisuan/shared";
 import { useAuth } from "@/hooks/useAuth";
 import { useOrganization } from "@/hooks/useOrganization";
 import { useLocalCatalog } from "@/hooks/useLocalCatalog";

@@ -8,6 +8,7 @@ import {
   type LocalDataSnapshot,
 } from "./localDataTypes";
 import {
+  LOCAL_BACKUP_APP,
   LOCAL_BACKUP_JSON_FILES,
   isAllowedVaultBackupPath,
   isSafeBackupZipPath,
@@ -122,7 +123,7 @@ export async function buildBrowserBackupZip(
   const snapshot = snapshotFromBrowserStorage(getItem, now.toISOString());
   snapshot.meta.localStorageImported = true;
   const manifest: LocalBackupManifest = {
-    app: "EasyInvoice",
+    app: LOCAL_BACKUP_APP,
     kind: "local-backup",
     version: 1,
     createdAt: now.toISOString(),
@@ -145,12 +146,12 @@ export async function readBackupZip(
   try {
     zip = await JSZip.loadAsync(bytes);
   } catch {
-    throw new Error("Not an EasyInvoice backup");
+    throw new Error("Not a YiSuan backup");
   }
 
   const manifestEntry = zip.file("manifest.json");
   if (!manifestEntry) {
-    throw new Error("Not an EasyInvoice backup");
+    throw new Error("Not a YiSuan backup");
   }
   const manifest = parseLocalBackupManifest(await manifestEntry.async("string"));
 
@@ -193,7 +194,7 @@ export async function readBackupZip(
       });
       continue;
     }
-    throw new Error("Not an EasyInvoice backup");
+    throw new Error("Not a YiSuan backup");
   }
 
   const snapshot = snapshotFromBackupJson(jsonFiles, manifest.createdAt);

@@ -7,7 +7,7 @@ import {
   formatMoney,
   hasNotesContent,
   type DocumentFormData,
-} from "@easy-invoice/shared";
+} from "@yisuan/shared";
 import { NotesContent } from "@/components/NotesContent";
 
 type SellerInfo = {

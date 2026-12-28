@@ -19,7 +19,7 @@ import {
 } from "./localBackupZip";
 
 const VALID_MANIFEST = {
-  app: "EasyInvoice",
+  app: "YiSuan",
   kind: "local-backup",
   version: 1,
   createdAt: "2026-12-23T02:00:00.000Z",
@@ -28,11 +28,17 @@ const VALID_MANIFEST = {
 };
 
 describe("local backup manifest", () => {
-  it("accepts a valid EasyInvoice backup manifest", () => {
+  it("accepts a valid YiSuan backup manifest", () => {
     expect(isLocalBackupManifest(VALID_MANIFEST)).toBe(true);
     expect(parseLocalBackupManifest(JSON.stringify(VALID_MANIFEST))).toEqual(
       VALID_MANIFEST,
     );
+  });
+
+  it("accepts a backup made before the rename to YiSuan", () => {
+    const legacy = { ...VALID_MANIFEST, app: "EasyInvoice" };
+    expect(isLocalBackupManifest(legacy)).toBe(true);
+    expect(parseLocalBackupManifest(JSON.stringify(legacy))).toEqual(legacy);
   });
 
   it("rejects a manifest from another app", () => {
@@ -44,7 +50,7 @@ describe("local backup manifest", () => {
   it("rejects a zip that is missing the backup kind", () => {
     expect(() =>
       parseLocalBackupManifest(JSON.stringify({ ...VALID_MANIFEST, kind: "export" })),
-    ).toThrow(/EasyInvoice backup/i);
+    ).toThrow(/YiSuan backup/i);
   });
 });
 
@@ -73,13 +79,13 @@ describe("backup zip paths", () => {
 describe("backup filenames", () => {
   it("names a regular backup with the local date and time", () => {
     expect(backupFilename("backup", new Date(2026, 11, 23, 10, 5))).toBe(
-      "easyinvoice-backup-2026-12-23-1005.zip",
+      "yisuan-backup-2026-12-23-1005.zip",
     );
   });
 
   it("names a safety backup separately", () => {
     expect(backupFilename("safety", new Date(2026, 11, 23, 10, 5))).toBe(
-      "easyinvoice-safety-backup-2026-12-23-1005.zip",
+      "yisuan-safety-backup-2026-12-23-1005.zip",
     );
   });
 });
