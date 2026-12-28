@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import type { UsageProfile } from "@yisuan/tax";
 import { formatRm } from "@/lib/taxDashboard";
 import type { TaxLedgerLine } from "@/lib/taxStorage";
-import { groupReviewLines } from "@/lib/bank/bankPage";
+import { groupReviewLines, samePayeeLines } from "@/lib/bank/bankPage";
 import type { OpenDocument } from "@/lib/bank/invoiceMatch";
 import type { BankLineRecord, PayeeRule, Proposal } from "@/lib/bank/types";
 import type { RememberOption, ReviewProgress } from "@/hooks/useBankAccountant";
@@ -12,7 +12,7 @@ import { BankReviewRow } from "./BankReviewRow";
 type Handlers = {
   onAccept: (line: BankLineRecord, proposal: Proposal, remember: RememberOption) => void;
   onReject: (line: BankLineRecord) => void;
-  onAnswer: (line: BankLineRecord, answer: string) => void;
+  onAnswer: (line: BankLineRecord, answer: string, alsoSamePayee: boolean) => void;
   onUnpost: (line: BankLineRecord) => void;
 };
 
@@ -39,6 +39,7 @@ function Group({
   title,
   hint,
   lines,
+  allLines,
   rowProps,
   handlers,
   busyId,
@@ -50,6 +51,7 @@ function Group({
   title: string;
   hint: string;
   lines: BankLineRecord[];
+  allLines: BankLineRecord[];
   rowProps: { documents: OpenDocument[]; ledger: TaxLedgerLine[]; profiles: UsageProfile[]; ya: number };
   handlers: Handlers;
   busyId: string | null;
@@ -93,9 +95,10 @@ function Group({
               aiState={aiState}
               selected={selected.has(line.id)}
               onSelect={(value) => onSelect([line.id], value)}
+              samePayeeCount={line.proposal?.question ? samePayeeLines(line, allLines).length : 0}
               onAccept={(proposal, remember) => handlers.onAccept(line, proposal, remember)}
               onReject={() => handlers.onReject(line)}
-              onAnswer={(answer) => handlers.onAnswer(line, answer)}
+              onAnswer={(answer, alsoSamePayee) => handlers.onAnswer(line, answer, alsoSamePayee)}
             />
           );
         })}
@@ -165,7 +168,7 @@ export function BankReviewTab({
       return next;
     });
   const clearSelection = () => setSelectedIds(new Set());
-  const groupProps = { rowProps, handlers, busyId, run, selected, onSelect: select };
+  const groupProps = { allLines: lines, rowProps, handlers, busyId, run, selected, onSelect: select };
   const buttonClass =
     "rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60";
 

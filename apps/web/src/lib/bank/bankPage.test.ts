@@ -4,6 +4,7 @@ import {
   chunkLines,
   groupReviewLines,
   openDocumentsFrom,
+  samePayeeLines,
   statementBalanceAt,
   withProposals,
 } from "./bankPage";
@@ -49,6 +50,24 @@ describe("groupReviewLines", () => {
     expect(groups.needsInput.map((line) => line.id)).toEqual(["ask", "question"]);
     expect(groups.lowConfidence.map((line) => line.id)).toEqual(["low"]);
     expect(groups.ready.map((line) => line.id)).toEqual(["rule", "high"]);
+  });
+});
+
+describe("samePayeeLines", () => {
+  it("finds other pending payments to the same payee that the AI is handling", () => {
+    const line = bankLineRecord("a", { counterparty: "IFFAH DAYINI BINTI N" });
+    const lines = [
+      line,
+      bankLineRecord("b", { counterparty: "Iffah Dayini Binti N.", proposal: { ...base, action: "needs_input" } }),
+      bankLineRecord("c", { counterparty: "IFFAH DAYINI BINTI N", proposal: base }),
+      bankLineRecord("rule", { counterparty: "IFFAH DAYINI BINTI N", proposal: { ...base, origin: "rule" } }),
+      bankLineRecord("mine", { counterparty: "IFFAH DAYINI BINTI N", proposal: { ...base, origin: "user" } }),
+      bankLineRecord("in", { counterparty: "IFFAH DAYINI BINTI N", direction: "in" }),
+      bankLineRecord("done", { counterparty: "IFFAH DAYINI BINTI N", status: "accepted" }),
+      bankLineRecord("other", { counterparty: "SOMEONE ELSE" }),
+    ];
+    expect(samePayeeLines(line, lines).map((item) => item.id)).toEqual(["b", "c"]);
+    expect(samePayeeLines(bankLineRecord("x", { counterparty: null }), lines)).toEqual([]);
   });
 });
 

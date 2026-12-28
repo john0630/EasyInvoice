@@ -9,6 +9,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useBankAccountant, type RememberOption, type ReviewProgress } from "@/hooks/useBankAccountant";
 import { useOrganization } from "@/hooks/useOrganization";
 import { currentYaForm } from "@/lib/taxDashboard";
+import { samePayeeLines } from "@/lib/bank/bankPage";
 import type { BankLineRecord, BankStatementRecord, Proposal } from "@/lib/bank/types";
 
 type Tab = "statements" | "review" | "evidence";
@@ -144,8 +145,14 @@ export function TaxBankPage() {
     onAccept: (line: BankLineRecord, proposal: Proposal, remember: RememberOption) =>
       void run(line.id, () => accountant.accept(line, proposal, remember)),
     onReject: (line: BankLineRecord) => void run(line.id, () => accountant.reject(line)),
-    onAnswer: (line: BankLineRecord, answer: string) =>
-      void runAccountant([line], "The AI accountant is reconsidering", { [line.id]: answer }),
+    onAnswer: (line: BankLineRecord, answer: string, alsoSamePayee: boolean) => {
+      const lines = alsoSamePayee ? [line, ...samePayeeLines(line, bank.lines)] : [line];
+      void runAccountant(
+        lines,
+        "The AI accountant is using your answer",
+        Object.fromEntries(lines.map((item) => [item.id, answer])),
+      );
+    },
     onUnpost: (line: BankLineRecord) =>
       void run(line.id, () => accountant.unpost(line), "Returned to the review queue"),
   };

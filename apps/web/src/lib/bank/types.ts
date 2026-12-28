@@ -86,6 +86,8 @@ export type Proposal = {
   confidence: Confidence;
   explanation: string;
   question?: string;
+  /** What the owner told the AI about this line; sent again whenever the line is re-checked. */
+  owner_answer?: string;
 };
 
 export type BankLineStatus = "pending" | "accepted" | "rejected" | "ignored";

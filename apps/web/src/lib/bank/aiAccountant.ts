@@ -129,6 +129,7 @@ const SYSTEM_PROMPT = [
   "- Motor running costs, phone, internet and home costs (condo management or JMB fees, rent, electricity at home) are shared with private use: give usage_profile_kind, and usage_profile_id when a matching profile exists in the context.",
   "- Payments to an individual with no stated purpose: confidence low with a question asking what it was for.",
   "- When you are not reasonably sure, use action needs_input with a short question instead of guessing.",
+  "- owner_answer is the owner's own explanation of that line. Treat it as fact and propose from it. Ask again only if it still leaves the treatment unclear, and then ask something different.",
   "- ignore is only for movements that are not records at all, such as a transfer reversed the same day.",
 ].join("\n");
 

@@ -1,5 +1,6 @@
 import type { OpenDocument } from "./invoiceMatch";
 import { round2 } from "./parsers/common";
+import { normaliseCounterparty } from "./payeeRules";
 import type { BankLineRecord, BankStatementRecord, Proposal } from "./types";
 
 export type SourceDocument = {
@@ -66,6 +67,24 @@ export function groupReviewLines(lines: BankLineRecord[]): ReviewGroups {
   groups.ready.sort(byDate);
   groups.unreviewed.sort(byDate);
   return groups;
+}
+
+/**
+ * Other pending payments to the same payee, in the same direction, whose
+ * proposal came from the AI or that have none yet; matched, remembered and
+ * user-set lines are left alone.
+ */
+export function samePayeeLines(line: BankLineRecord, lines: BankLineRecord[]): BankLineRecord[] {
+  const key = normaliseCounterparty(line.counterparty);
+  if (!key) return [];
+  return lines.filter(
+    (other) =>
+      other.id !== line.id &&
+      other.status === "pending" &&
+      other.direction === line.direction &&
+      (!other.proposal || other.proposal.origin === "ai") &&
+      normaliseCounterparty(other.counterparty) === key,
+  );
 }
 
 export function chunkLines<T>(lines: T[], size: number): T[][] {

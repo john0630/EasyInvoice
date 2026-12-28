@@ -79,8 +79,9 @@ export async function proposeForLines(input: ProposeInput): Promise<Map<string, 
   }
   const numbered = forAi.map((line, index) => ({ ...line, seq: index + 1 }));
   const answers: Record<number, string> = {};
+  const answerFor = (line: BankLineRecord) => input.answers?.[line.id] || line.proposal?.owner_answer || "";
   numbered.forEach((line) => {
-    const answer = input.answers?.[line.id];
+    const answer = answerFor(line);
     if (answer) answers[line.seq] = answer;
   });
   const bySeq = await categoriseBankLines({
@@ -91,7 +92,9 @@ export async function proposeForLines(input: ProposeInput): Promise<Map<string, 
     fetchImpl: input.fetchImpl,
   });
   for (const line of numbered) {
-    proposals.set(line.id, bySeq.get(line.seq) ?? needsInput("The AI did not answer for this line."));
+    const proposal = bySeq.get(line.seq) ?? needsInput("The AI did not answer for this line.");
+    const answer = answerFor(line);
+    proposals.set(line.id, answer ? { ...proposal, owner_answer: answer } : proposal);
   }
   return proposals;
 }

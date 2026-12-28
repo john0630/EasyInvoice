@@ -172,4 +172,49 @@ describe("proposeForLines", () => {
     expect(result.get("s1-1")?.confidence).toBe("medium");
     expect(result.get("s2-1")?.confidence).toBe("high");
   });
+
+  it("keeps the owner's answer on the proposal and sends it again on later runs", async () => {
+    const sent: Array<string | undefined> = [];
+    const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { messages: Array<{ content: string }> };
+      const prompt = JSON.parse(body.messages[1].content) as {
+        lines: Array<{ seq: number; owner_answer?: string }>;
+      };
+      sent.push(...prompt.lines.map((line) => line.owner_answer));
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  lines: prompt.lines.map((line) => ({
+                    seq: line.seq,
+                    action: "post",
+                    kind: "business_expense",
+                    expense_head: "office_expenses",
+                    confidence: "high",
+                  })),
+                }),
+              },
+            },
+          ],
+        }),
+      );
+    }) as unknown as typeof fetch;
+    const input = { ...baseInput(), apiKey: "sk-test", fetchImpl };
+
+    const first = await proposeForLines({
+      ...input,
+      lines: [bankLineRecord("a")],
+      answers: { a: "Printer ink" },
+    });
+    expect(first.get("a")?.owner_answer).toBe("Printer ink");
+
+    const again = await proposeForLines({
+      ...input,
+      lines: [bankLineRecord("a", { proposal: first.get("a")! })],
+    });
+    expect(sent).toEqual(["Printer ink", "Printer ink"]);
+    expect(again.get("a")?.owner_answer).toBe("Printer ink");
+  });
 });

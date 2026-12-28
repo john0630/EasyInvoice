@@ -276,6 +276,7 @@ export function BankReviewRow({
   aiState = null,
   selected,
   onSelect,
+  samePayeeCount = 0,
   onAccept,
   onReject,
   onAnswer,
@@ -290,13 +291,16 @@ export function BankReviewRow({
   aiState?: "working" | "queued" | null;
   selected?: boolean;
   onSelect?: (selected: boolean) => void;
+  /** Other pending payments to this payee that an answer could also cover. */
+  samePayeeCount?: number;
   onAccept: (proposal: Proposal, remember: RememberOption) => void;
   onReject: () => void;
-  onAnswer: (answer: string) => void;
+  onAnswer: (answer: string, alsoSamePayee: boolean) => void;
   onUnpost?: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [answer, setAnswer] = useState("");
+  const [alsoSamePayee, setAlsoSamePayee] = useState(false);
   const proposal = line.proposal;
   const canAccept = proposal != null && proposal.action !== "needs_input";
   const bankText = [
@@ -357,19 +361,25 @@ export function BankReviewRow({
               <span className="text-xs text-slate-500">statement is the evidence</span>
             ) : null}
           </div>
+          {proposal?.owner_answer ? (
+            <p className="mt-1 text-xs leading-5 text-slate-700">
+              <span className="font-medium">You said:</span> “{proposal.owner_answer}”
+            </p>
+          ) : null}
           {proposal?.explanation ? <p className="mt-1 text-xs leading-5 text-slate-600">{proposal.explanation}</p> : null}
           {proposal?.question && !line.ledger_line_id ? (
             <form
               className="mt-2 flex flex-wrap gap-2"
               onSubmit={(event) => {
                 event.preventDefault();
-                if (answer.trim()) onAnswer(answer.trim());
+                if (answer.trim()) onAnswer(answer.trim(), alsoSamePayee && samePayeeCount > 0);
               }}
             >
               <span className="w-full text-sm font-medium text-violet-800">{proposal.question}</span>
               <input
                 className={`${inputClass} min-w-48 flex-1`}
-                placeholder="Your answer"
+                placeholder="e.g. delivery fee for a customer order"
+                aria-label={proposal.question}
                 value={answer}
                 onChange={(event) => setAnswer(event.target.value)}
               />
@@ -378,8 +388,23 @@ export function BankReviewRow({
                 disabled={busy || !answer.trim()}
                 className="rounded-lg bg-violet-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-violet-700 disabled:opacity-60"
               >
-                Ask again
+                Send answer
               </button>
+              {samePayeeCount > 0 ? (
+                <label className="inline-flex w-full items-center gap-2 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    className="accent-violet-600"
+                    checked={alsoSamePayee}
+                    onChange={(event) => setAlsoSamePayee(event.target.checked)}
+                  />
+                  Use this answer for the {samePayeeCount} other payment{samePayeeCount === 1 ? "" : "s"} to{" "}
+                  {line.counterparty} as well
+                </label>
+              ) : null}
+              <span className="w-full text-xs text-slate-500">
+                The AI suggests a record from your answer. You still check it and click Accept.
+              </span>
             </form>
           ) : null}
         </div>
