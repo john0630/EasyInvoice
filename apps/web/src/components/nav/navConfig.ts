@@ -21,7 +21,7 @@ export type NavSection = {
 };
 
 export type NavOptions = {
-  /** Assets and Statements only apply to Form B (business income) filers. */
+  /** Bank statements, Assets and Statements only apply to Form B (business income) filers. */
   formB: boolean;
   /** Team management needs Supabase; local mode has a single user. */
   cloud: boolean;
@@ -47,6 +47,7 @@ export function buildNavSections({ formB }: Pick<NavOptions, "formB">): NavSecti
             { to: "/tax/vault", label: "Vault", hint: "Receipts and evidence", icon: "vault" },
             ...(formB
               ? ([
+                  { to: "/tax/bank", label: "Bank statements", hint: "AI accountant reads your bank", icon: "bank" },
                   { to: "/tax/assets", label: "Assets", hint: "Car, laptop, equipment", icon: "assets" },
                   { to: "/tax/statements", label: "Statements", hint: "Form B accounts", icon: "statements" },
                 ] satisfies NavLink[])

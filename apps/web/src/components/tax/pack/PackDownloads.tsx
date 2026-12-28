@@ -27,6 +27,7 @@ import {
   currentReviewBusinesses,
   toReviewDocument,
 } from "@/lib/taxStatementsFiling";
+import { statementBankBalanceAtYearEnd } from "@/lib/bank/bankStorage";
 import {
   statementsPdfDataFromModel,
   type StatementSelfBilledSource,
@@ -145,6 +146,7 @@ function buildDownloads(
           docs: await loadReviewDocuments(),
           selfBilledInvoices,
           ...currentReviewBusinesses(),
+          statementBankBalance: statementBankBalanceAtYearEnd,
         });
         const data = statementsPdfDataFromModel(statementsModel, review);
         if (!data) throw new Error("Statements are not available");

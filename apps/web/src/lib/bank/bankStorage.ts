@@ -6,6 +6,7 @@ import {
   isCloudTaxStorage,
   notifyTaxStateChanged,
 } from "../taxStorage";
+import { statementBalanceAt, yearEndDate } from "./bankPage";
 import type {
   BankLineRecord,
   BankLineStatus,
@@ -161,6 +162,12 @@ export function loadBankState(): BankState {
     lines: readArray(BROWSER_KEYS.taxBankLines).map(mapLine),
     rules: readArray(BROWSER_KEYS.taxPayeeRules).map(mapRule),
   };
+}
+
+/** 31 December balance from imported statements, or null when none covers that day. */
+export function statementBankBalanceAtYearEnd(ya: number): number | null {
+  const { statements, lines } = loadBankState();
+  return statementBalanceAt(statements, lines, yearEndDate(ya));
 }
 
 export async function hydrateBankCloudState(orgId: string): Promise<BankState> {

@@ -8,11 +8,21 @@ export function VaultDropzone({
   uploading,
   onFiles,
   inputRef,
+  inputId = "vault-upload-input",
+  accept = ACCEPT,
+  prompt = "Drag receipts here",
+  hint = "PDF, JPG, PNG, or WEBP up to 10 MB each",
+  busyLabel = "Uploading",
 }: {
   disabled: boolean;
   uploading: { done: number; total: number } | null;
   onFiles: (files: File[]) => void;
   inputRef: RefObject<HTMLInputElement | null>;
+  inputId?: string;
+  accept?: string;
+  prompt?: string;
+  hint?: string;
+  busyLabel?: string;
 }) {
   const [dragging, setDragging] = useState(false);
   const depth = useRef(0);
@@ -24,10 +34,10 @@ export function VaultDropzone({
         ref={inputRef}
         type="file"
         multiple
-        accept={ACCEPT}
+        accept={accept}
         disabled={blocked}
         className="sr-only"
-        id="vault-upload-input"
+        id={inputId}
         onChange={(event) => {
           const files = Array.from(event.target.files ?? []);
           event.target.value = "";
@@ -74,19 +84,19 @@ export function VaultDropzone({
         </span>
         {uploading ? (
           <p className="mt-3 text-sm font-medium text-slate-800">
-            Uploading {Math.min(uploading.done + 1, uploading.total)} of {uploading.total}…
+            {busyLabel} {Math.min(uploading.done + 1, uploading.total)} of {uploading.total}…
           </p>
         ) : (
           <p className="mt-3 text-sm text-slate-700">
             <span className="font-medium">
-              {dragging ? "Drop to upload" : "Drag receipts here"}
+              {dragging ? "Drop to upload" : prompt}
             </span>
             {dragging ? null : (
               <>
                 {" "}
                 or{" "}
                 <label
-                  htmlFor="vault-upload-input"
+                  htmlFor={inputId}
                   className={`font-semibold ${
                     blocked ? "text-slate-400" : "cursor-pointer text-brand hover:underline"
                   }`}
@@ -97,7 +107,7 @@ export function VaultDropzone({
             )}
           </p>
         )}
-        <p className="mt-1 text-xs text-slate-500">PDF, JPG, PNG, or WEBP up to 10 MB each</p>
+        <p className="mt-1 text-xs text-slate-500">{hint}</p>
       </div>
     </>
   );

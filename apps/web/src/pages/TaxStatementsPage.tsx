@@ -31,6 +31,7 @@ import {
   type StatementSelfBilledSource,
 } from "@/lib/taxStatements";
 import { loadTaxState } from "@/lib/taxStorage";
+import { statementBankBalanceAtYearEnd } from "@/lib/bank/bankStorage";
 
 const SECTIONS = [
   { id: "profit-and-loss", label: "Profit and loss" },
@@ -85,6 +86,7 @@ export function TaxStatementsPage() {
         docs: docs ?? null,
         selfBilledInvoices,
         ...currentReviewBusinesses(),
+        statementBankBalance: statementBankBalanceAtYearEnd,
       }),
     [selfBilledInvoices, docs],
   );

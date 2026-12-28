@@ -103,4 +103,33 @@ describe("buildStatementsFiling", () => {
     expect(pdf.draft).toBe(false);
     expect(pdf.outstanding).toEqual([]);
   });
+
+  it("uses the imported statement's year-end balance only when none was entered", () => {
+    const s = state();
+    s.books[0].closing_bank_balance = null;
+    const fromStatement = buildStatementsFiling({
+      state: s,
+      docs,
+      selfBilledInvoices: [],
+      businesses,
+      activeBusinessId: "bc",
+      statementBankBalance: (ya) => (ya === 2026 ? 2800 : null),
+    });
+    expect(
+      fromStatement.model.pack?.accountNotes.find((note) => note.title === "Cash at bank")?.paragraphs[0],
+    ).toMatch(/agrees with the bank statement/);
+
+    s.books[0].closing_bank_balance = 100;
+    const entered = buildStatementsFiling({
+      state: s,
+      docs,
+      selfBilledInvoices: [],
+      businesses,
+      activeBusinessId: "bc",
+      statementBankBalance: () => 2800,
+    });
+    expect(
+      entered.model.pack?.accountNotes.find((note) => note.title === "Cash at bank")?.paragraphs[0],
+    ).toMatch(/not reconciled/);
+  });
 });

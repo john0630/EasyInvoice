@@ -40,6 +40,13 @@ const PATHS = {
       <path d="M12 12l8-4.5M12 12L4 7.5M12 12v9" />
     </>
   ),
+  bank: (
+    <>
+      <path d="M3 10l9-6 9 6" />
+      <path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8" />
+      <path d="M3 20h18" />
+    </>
+  ),
   statements: (
     <>
       <path d="M4 4v16h16" />

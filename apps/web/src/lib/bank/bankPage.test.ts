@@ -1,0 +1,73 @@
+import { describe, expect, it } from "vitest";
+import { bankLineRecord } from "./__fixtures__/bankLines";
+import { groupReviewLines, openDocumentsFrom, statementBalanceAt } from "./bankPage";
+import type { BankStatementRecord, Proposal } from "./types";
+
+const base: Proposal = {
+  action: "post",
+  origin: "ai",
+  statement_description: "",
+  evidence: "required",
+  confidence: "high",
+  explanation: "",
+};
+
+describe("openDocumentsFrom", () => {
+  it("keeps own invoices and receipts only", () => {
+    const docs = openDocumentsFrom(
+      [
+        { id: "a", kind: "invoice", number: "1", buyer_name: "X", issue_date: "2026-01-01", grand_total: "10.50" },
+        { id: "b", kind: "proforma", number: "2", issue_date: "2026-01-01", grand_total: 5 },
+        { id: "c", kind: "receipt", number: "3", issue_date: "2026-01-01", grand_total: 5, business_id: "other" },
+      ],
+      new Set(["other"]),
+    );
+    expect(docs).toEqual([
+      { id: "a", kind: "invoice", number: "1", buyer_name: "X", issue_date: "2026-01-01", grand_total: 10.5, currency: "MYR" },
+    ]);
+  });
+});
+
+describe("groupReviewLines", () => {
+  it("sorts pending lines into the review groups", () => {
+    const groups = groupReviewLines([
+      bankLineRecord("none"),
+      bankLineRecord("ask", { proposal: { ...base, action: "needs_input" } }),
+      bankLineRecord("question", { proposal: { ...base, question: "What was it?" } }),
+      bankLineRecord("low", { proposal: { ...base, confidence: "low" } }),
+      bankLineRecord("rule", { proposal: { ...base, origin: "rule", confidence: "medium" } }),
+      bankLineRecord("high", { proposal: base }),
+      bankLineRecord("done", { status: "accepted", proposal: base }),
+    ]);
+    expect(groups.unreviewed.map((line) => line.id)).toEqual(["none"]);
+    expect(groups.needsInput.map((line) => line.id)).toEqual(["ask", "question"]);
+    expect(groups.lowConfidence.map((line) => line.id)).toEqual(["low"]);
+    expect(groups.ready.map((line) => line.id)).toEqual(["rule", "high"]);
+  });
+});
+
+describe("statementBalanceAt", () => {
+  const statement = {
+    id: "dec",
+    period_start: "2026-12-14",
+    period_end: "2027-01-13",
+    opening_balance: 1000,
+    proof: { ok: true, computed_closing: 0, issues: [] },
+  } as unknown as BankStatementRecord;
+  const lines = [
+    bankLineRecord("a", { statement_id: "dec", date: "2026-12-20", direction: "in", amount: 500 }),
+    bankLineRecord("b", { statement_id: "dec", date: "2026-12-31", direction: "out", amount: 200 }),
+    bankLineRecord("c", { statement_id: "dec", date: "2027-01-02", direction: "out", amount: 50 }),
+  ];
+
+  it("works out the balance at year end from the covering statement", () => {
+    expect(statementBalanceAt([statement], lines, "2026-12-31")).toBe(1300);
+  });
+
+  it("returns null when no proven statement covers the date", () => {
+    expect(statementBalanceAt([statement], lines, "2026-12-01")).toBeNull();
+    expect(
+      statementBalanceAt([{ ...statement, proof: { ok: false, computed_closing: 0, issues: [] } }], lines, "2026-12-31"),
+    ).toBeNull();
+  });
+});

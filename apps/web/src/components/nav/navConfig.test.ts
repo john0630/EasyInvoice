@@ -12,10 +12,13 @@ const allPaths = (formB: boolean) =>
   buildNavSections({ formB }).flatMap(sectionLinks).map((link) => link.to);
 
 describe("buildNavSections", () => {
-  it("hides Assets and Statements for non-Form B filers", () => {
+  it("hides Bank statements, Assets and Statements for non-Form B filers", () => {
+    expect(allPaths(false)).not.toContain("/tax/bank");
     expect(allPaths(false)).not.toContain("/tax/assets");
     expect(allPaths(false)).not.toContain("/tax/statements");
-    expect(allPaths(true)).toEqual(expect.arrayContaining(["/tax/assets", "/tax/statements"]));
+    expect(allPaths(true)).toEqual(
+      expect.arrayContaining(["/tax/bank", "/tax/assets", "/tax/statements"]),
+    );
   });
 
   it("reaches every main page from the menus", () => {

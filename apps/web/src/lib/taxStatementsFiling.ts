@@ -48,8 +48,19 @@ export function buildStatementsFiling(input: {
   selfBilledInvoices: StatementSelfBilledSource[];
   businesses: ReviewBusiness[];
   activeBusinessId: string | null;
+  /** Year-end balance from an imported bank statement, used when none was entered. */
+  statementBankBalance?: (ya: number) => number | null;
 }): StatementsFiling {
-  const { state } = input;
+  const state: TaxState = input.statementBankBalance
+    ? {
+        ...input.state,
+        books: input.state.books.map((books) =>
+          books.closing_bank_balance == null
+            ? { ...books, closing_bank_balance: input.statementBankBalance!(books.ya) }
+            : books,
+        ),
+      }
+    : input.state;
   const businessId = statementBusinessId({
     docs: input.docs ?? [],
     ledger: state.ledger,
