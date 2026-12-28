@@ -81,6 +81,124 @@ export function marginalTaxRate(chargeableIncome: number): number {
   return YA2026_RATE_BANDS.find((band) => amount < band.upTo)?.rate ?? 0;
 }
 
+export type TaxBracket = {
+  index: number;
+  from: number;
+  upTo: number;
+  rate: number;
+};
+
+export function taxBrackets(): TaxBracket[] {
+  let from = 0;
+  return YA2026_RATE_BANDS.map((band, index) => {
+    const bracket = { index, from, upTo: band.upTo, rate: band.rate };
+    from = band.upTo;
+    return bracket;
+  });
+}
+
+/** Band that taxes the last ringgit of chargeable income. */
+export function taxBracketFor(chargeableIncome: number): TaxBracket {
+  const amount = Math.max(chargeableIncome, 0);
+  const brackets = taxBrackets();
+  return (
+    brackets.find((bracket) => amount <= bracket.upTo) ??
+    brackets[brackets.length - 1]!
+  );
+}
+
+export type TaxCreditsInput = {
+  chargeable_income: number;
+  dividend_tax: number;
+  zakat_fitrah: number;
+  pcb: number;
+};
+
+export type TaxFromChargeableResult = {
+  chargeable_income: number;
+  progressive_tax: number;
+  tax_charged: number;
+  rebate: number;
+  zakat: number;
+  /** Tax for the year after rebate and zakat, before PCB. */
+  tax_after_credits: number;
+  tax_payable: number;
+  tax_refund: number;
+};
+
+export function taxFromChargeableIncome(
+  input: TaxCreditsInput,
+): TaxFromChargeableResult {
+  const chargeable_income = round2(Math.max(input.chargeable_income, 0));
+  const progressive_tax = taxOnChargeableIncome(chargeable_income);
+  const tax_charged = round2(progressive_tax + input.dividend_tax);
+  const rebate =
+    chargeable_income <= YA2026_REBATE_CHARGEABLE_LIMIT ? YA2026_REBATE : 0;
+  const afterRebate = Math.max(tax_charged - rebate, 0);
+  const zakat = Math.min(input.zakat_fitrah, afterRebate);
+  const tax_after_credits = round2(afterRebate - zakat);
+  const net = round2(tax_after_credits - input.pcb);
+  return {
+    chargeable_income,
+    progressive_tax,
+    tax_charged,
+    rebate,
+    zakat,
+    tax_after_credits,
+    tax_payable: Math.max(net, 0),
+    tax_refund: Math.max(-net, 0),
+  };
+}
+
+export type BracketStep = {
+  bracket: TaxBracket;
+  /** Chargeable income at the edge of the current band. */
+  chargeable_income: number;
+  /** Distance from the current chargeable income to that edge. */
+  distance: number;
+  /** Change in tax for the year (after rebate and zakat) at that edge. */
+  tax_difference: number;
+};
+
+export type BracketHints = {
+  current: TaxBracket;
+  /** Reduce chargeable income by `distance` to leave the current band. */
+  lower: BracketStep | null;
+  /** Income can rise by `distance` before the next band starts. */
+  higher: BracketStep | null;
+};
+
+export function bracketHints(input: TaxCreditsInput): BracketHints {
+  const base = taxFromChargeableIncome(input);
+  const current = taxBracketFor(base.chargeable_income);
+  const brackets = taxBrackets();
+  const taxAt = (amount: number) =>
+    taxFromChargeableIncome({ ...input, chargeable_income: amount })
+      .tax_after_credits;
+
+  const below = current.index > 0 ? brackets[current.index - 1]! : null;
+  const above = brackets[current.index + 1] ?? null;
+  return {
+    current,
+    lower: below
+      ? {
+          bracket: below,
+          chargeable_income: current.from,
+          distance: round2(base.chargeable_income - current.from),
+          tax_difference: round2(taxAt(current.from) - base.tax_after_credits),
+        }
+      : null,
+    higher: above
+      ? {
+          bracket: above,
+          chargeable_income: current.upTo,
+          distance: round2(current.upTo - base.chargeable_income),
+          tax_difference: round2(taxAt(current.upTo) - base.tax_after_credits),
+        }
+      : null,
+  };
+}
+
 export type BusinessAdjustmentInput = Pick<
   TaxComputationInput,
   | "business_income"
@@ -139,15 +257,14 @@ export function computeTax(input: TaxComputationInput): TaxComputationResult {
   const chargeable_income = round2(
     Math.max(aggregate_income - donations_allowed - reliefs.total, 0),
   );
-  const progressive = taxOnChargeableIncome(chargeable_income);
   const dividend_tax = round2(dividendExcess * YA2026_DIVIDEND_TAX_RATE);
-  const tax_charged = round2(progressive + dividend_tax);
-  const rebate =
-    chargeable_income <= YA2026_REBATE_CHARGEABLE_LIMIT ? YA2026_REBATE : 0;
-  const afterRebate = Math.max(tax_charged - rebate, 0);
-  const zakat = Math.min(input.zakat_fitrah, afterRebate);
-  const afterZakat = round2(afterRebate - zakat);
-  const net = round2(afterZakat - input.pcb);
+  const { tax_charged, rebate, zakat, tax_payable, tax_refund } =
+    taxFromChargeableIncome({
+      chargeable_income,
+      dividend_tax,
+      zakat_fitrah: input.zakat_fitrah,
+      pcb: input.pcb,
+    });
   return {
     form,
     adjusted_income,
@@ -167,7 +284,7 @@ export function computeTax(input: TaxComputationInput): TaxComputationResult {
     rebate,
     zakat,
     pcb: input.pcb,
-    tax_payable: Math.max(net, 0),
-    tax_refund: Math.max(-net, 0),
+    tax_payable,
+    tax_refund,
   };
 }

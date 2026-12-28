@@ -216,6 +216,8 @@ export type YaTaxContext = {
   reliefInput: ReliefInput | null;
   reliefs: ReliefResult | null;
   computation: TaxComputationResult | null;
+  /** Same as `computation`, but runs before the YA file is complete. */
+  estimate: TaxComputationResult | null;
   statements: StatementResult | null;
   businessYear: BusinessYear;
   unusedReliefRoom: number;
@@ -291,25 +293,25 @@ export function buildYaTaxContext(state: TaxState): YaTaxContext {
     state.profile != null &&
     yaReadyForComputation(year, businessIncomeLines);
 
-  const computation =
-    computationReady && reliefInput
-      ? computeTax({
-          sources: {
-            has_employment: year.has_employment,
-            has_business: year.has_business,
-            has_other_income: year.has_other_income,
-          },
-          employment_income: year.ea_gross ?? 0,
-          ...businessYear.computation,
-          other_income: year.other_income,
-          dividend_from_resident_companies:
-            year.dividend_from_resident_companies,
-          donations: year.approved_donations,
-          zakat_fitrah: year.zakat_fitrah,
-          pcb: year.ea_pcb ?? 0,
-          relief: reliefInput,
-        })
-      : null;
+  const estimate = reliefInput
+    ? computeTax({
+        sources: {
+          has_employment: year.has_employment,
+          has_business: year.has_business,
+          has_other_income: year.has_other_income,
+        },
+        employment_income: year.ea_gross ?? 0,
+        ...businessYear.computation,
+        other_income: year.other_income,
+        dividend_from_resident_companies:
+          year.dividend_from_resident_companies,
+        donations: year.approved_donations,
+        zakat_fitrah: year.zakat_fitrah,
+        pcb: year.ea_pcb ?? 0,
+        relief: reliefInput,
+      })
+    : null;
+  const computation = computationReady ? estimate : null;
 
   const statements = form === "B" ? businessYear.statements : null;
 
@@ -419,6 +421,7 @@ export function buildYaTaxContext(state: TaxState): YaTaxContext {
     reliefInput,
     reliefs,
     computation,
+    estimate,
     statements,
     businessYear,
     unusedReliefRoom,

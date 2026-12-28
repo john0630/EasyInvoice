@@ -221,6 +221,38 @@ describe("buildTaxPack", () => {
     });
   });
 
+  it("summarises the final computation when the YA file is complete", () => {
+    const pack = buildTaxPack(savedAminaState());
+    expect(pack.summary?.isEstimate).toBe(false);
+    expect(pack.summary?.result.chargeable_income).toBe(46450);
+    expect(pack.summary?.result.tax_payable).toBe(287);
+    expect(pack.summary?.employmentIncome).toBe(60000);
+    expect(pack.summary?.credits).toEqual({
+      dividend_tax: 0,
+      zakat_fitrah: 0,
+      pcb: 1000,
+    });
+  });
+
+  it("shows an estimate while the YA file is still incomplete", () => {
+    const year = aminaYear();
+    year.ea_pcb = null;
+    const pack = buildTaxPack(
+      emptyState({ profile: aminaProfile(), years: [year] }),
+    );
+    expect(pack.computation).toBeNull();
+    expect(pack.summary?.isEstimate).toBe(true);
+    expect(pack.summary?.result.chargeable_income).toBe(46650);
+    expect(pack.summary?.credits.pcb).toBe(0);
+  });
+
+  it("has no summary before a profile or any income exists", () => {
+    expect(buildTaxPack(emptyState()).summary).toBeNull();
+    expect(
+      buildTaxPack(emptyState({ profile: aminaProfile() })).summary,
+    ).toBeNull();
+  });
+
   it("hides Form B statements on a Form BE file", () => {
     const pack = buildTaxPack(savedAminaState());
     expect(pack.showStatements).toBe(false);
@@ -412,8 +444,10 @@ describe("buildEvidenceIndex", () => {
     const missing = index.ledgerLines.find((line) => line.id === "no-file");
     expect(withFile?.evidence).toBe("File 1");
     expect(withFile?.fileNumber).toBe(1);
+    expect(withFile?.fileId).toBe("lifestyle-file");
     expect(missing?.evidence).toBe("evidence missing");
     expect(missing?.fileNumber).toBeNull();
+    expect(missing?.fileId).toBeNull();
   });
 
   it("puts the exact retention note on the cover sheet", () => {

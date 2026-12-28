@@ -9,15 +9,11 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import { useOrganization } from "@/hooks/useOrganization";
 import { useDocumentOps } from "@/hooks/useDocument";
-import { downloadDocumentPdfs } from "@/lib/bulkDownloadDocuments";
-import { sellerFromSettings } from "@/lib/documentDefaults";
-import { isSupabaseConfigured } from "@/lib/supabase";
 import {
-  businessToSeller,
-  listBusinesses,
-  type SellerInfo,
-} from "@/lib/localCatalog";
-import { getLocalDocument } from "@/lib/localStorage";
+  downloadDocumentPdfs,
+  resolveDocumentSeller,
+} from "@/lib/bulkDownloadDocuments";
+import type { SellerInfo } from "@/lib/localCatalog";
 import type { DbDocument } from "@/lib/supabase";
 
 type Filter = "all" | DocumentKind | "ledger";
@@ -94,17 +90,8 @@ export function DocumentsPage() {
     });
   };
 
-  const resolveSeller = (docId: string): SellerInfo => {
-    if (isSupabaseConfigured && orgId !== "local") {
-      return sellerFromSettings(settings);
-    }
-    const local = getLocalDocument(docId);
-    if (local?.business_id) {
-      const business = listBusinesses().find((b) => b.id === local.business_id);
-      if (business) return businessToSeller(business);
-    }
-    return sellerFromSettings(settings);
-  };
+  const resolveSeller = (docId: string): SellerInfo =>
+    resolveDocumentSeller(docId, orgId, settings);
 
   const handleBulkDownload = async () => {
     const ids = [...selected];

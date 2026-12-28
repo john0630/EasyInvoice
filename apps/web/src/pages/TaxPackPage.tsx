@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import {
@@ -9,7 +9,18 @@ import {
   downloadTaxReliefSchedulePdf,
   downloadTaxStatementsPdf,
 } from "@/lib/downloadPdf";
+import { TaxFilePreview } from "@/components/tax/TaxFilePreview";
+import {
+  TaxRateSimulator,
+  TaxSummaryCard,
+} from "@/components/tax/TaxPackSummary";
 import { useAuth } from "@/hooks/useAuth";
+import { useDocumentOps } from "@/hooks/useDocument";
+import { resolveDocumentSeller } from "@/lib/bulkDownloadDocuments";
+import {
+  attachMissingInvoiceEvidence,
+  invoiceLinesMissingEvidence,
+} from "@/lib/taxInvoiceEvidence";
 import { useOrganization } from "@/hooks/useOrganization";
 import { useSelfBilled } from "@/hooks/useSelfBilled";
 import { formatRm } from "@/lib/taxDashboard";
@@ -66,8 +77,50 @@ export function TaxPackPage() {
   const { user } = useAuth();
   const { orgId, settings } = useOrganization(user?.id);
   const { listInvoices } = useSelfBilled(orgId, settings);
-  const state = useMemo(() => loadTaxState(), []);
+  const { loadDocument } = useDocumentOps(orgId, settings);
+  const [state, setState] = useState(() => loadTaxState());
   const model = useMemo(() => buildTaxPack(state), [state]);
+  const invoicesWithoutPdf = useMemo(
+    () => invoiceLinesMissingEvidence(state.ledger, model.ya),
+    [state, model.ya],
+  );
+  const [attaching, setAttaching] = useState(false);
+  const [previewFileId, setPreviewFileId] = useState<string | null>(null);
+  const previewFile = previewFileId
+    ? (state.vault.find((file) => file.id === previewFileId) ?? null)
+    : null;
+  const openPreview = (fileId: string) => setPreviewFileId(fileId);
+  const closePreview = useCallback(() => setPreviewFileId(null), []);
+
+  const handleAttachInvoicePdfs = async () => {
+    setAttaching(true);
+    try {
+      const result = await attachMissingInvoiceEvidence(
+        state.ledger,
+        model.ya,
+        async (documentId) => {
+          const form = await loadDocument(documentId);
+          return form
+            ? { form, seller: resolveDocumentSeller(documentId, orgId, settings) }
+            : null;
+        },
+      );
+      setState(loadTaxState());
+      if (result.failed.length === 0) {
+        toast.success(
+          `Attached ${result.attached} invoice PDF${result.attached === 1 ? "" : "s"}`,
+        );
+      } else {
+        toast.error(
+          `Attached ${result.attached}; ${result.failed.length} failed: ${result.failed
+            .map((item) => `${item.line.description} (${item.reason})`)
+            .join(", ")}`,
+        );
+      }
+    } finally {
+      setAttaching(false);
+    }
+  };
   const [generated, setGenerated] = useState(false);
   const [downloading, setDownloading] = useState<string | null>(null);
   const [selfBilledInvoices, setSelfBilledInvoices] = useState<
@@ -111,6 +164,24 @@ export function TaxPackPage() {
           </p>
         )}
       </div>
+
+      {model.summary ? (
+        <>
+          <TaxSummaryCard summary={model.summary} />
+          <TaxRateSimulator
+            key={model.summary.result.chargeable_income}
+            summary={model.summary}
+          />
+        </>
+      ) : (
+        <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-500">
+          Add your profile and income in the{" "}
+          <Link to="/tax/wizard" className="font-medium text-brand hover:underline">
+            tax wizard
+          </Link>{" "}
+          to see your chargeable income and tax.
+        </p>
+      )}
 
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <h2 className="text-sm font-semibold text-slate-700">Pack checklist</h2>
@@ -443,6 +514,26 @@ export function TaxPackPage() {
         <p className="text-xs text-slate-500">
           {model.coverSheet.workingPaperNote}
         </p>
+        {invoicesWithoutPdf.length > 0 ? (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            <p>
+              {invoicesWithoutPdf.length} imported invoice
+              {invoicesWithoutPdf.length === 1 ? " has" : "s have"} no PDF in
+              the vault yet (
+              {invoicesWithoutPdf.map((line) => line.description).join(", ")}).
+              The invoices exist in EasyInvoice, so their PDFs can be generated
+              and filed as income evidence.
+            </p>
+            <button
+              type="button"
+              disabled={attaching}
+              onClick={() => void handleAttachInvoicePdfs()}
+              className="mt-2 bg-brand text-white px-3 py-1.5 rounded-lg font-semibold text-sm hover:bg-brand-dark disabled:opacity-60"
+            >
+              {attaching ? "Attaching…" : "Attach invoice PDFs"}
+            </button>
+          </div>
+        ) : null}
         {model.evidenceIndex.groups.map((group) => (
           <div key={group.key}>
             <p className="text-sm font-medium text-slate-800 mb-1">
@@ -454,7 +545,14 @@ export function TaxPackPage() {
               <ul className="text-sm text-slate-700 space-y-1">
                 {group.files.map((file) => (
                   <li key={file.id}>
-                    {file.number}. {file.filename}
+                    {file.number}.{" "}
+                    <button
+                      type="button"
+                      onClick={() => openPreview(file.id)}
+                      className="font-medium text-brand hover:underline text-left"
+                    >
+                      {file.filename}
+                    </button>
                     {file.description ? ` — ${file.description}` : ""}
                   </li>
                 ))}
@@ -470,7 +568,18 @@ export function TaxPackPage() {
             <ul className="text-sm text-slate-700 space-y-1">
               {model.evidenceIndex.ledgerLines.map((line) => (
                 <li key={line.id}>
-                  {line.description} · {formatRm(line.amount)} · {line.evidence}
+                  {line.description} · {formatRm(line.amount)} ·{" "}
+                  {line.fileId ? (
+                    <button
+                      type="button"
+                      onClick={() => openPreview(line.fileId!)}
+                      className="font-medium text-brand hover:underline"
+                    >
+                      {line.evidence}
+                    </button>
+                  ) : (
+                    <span className="text-amber-700">{line.evidence}</span>
+                  )}
                 </li>
               ))}
             </ul>
@@ -481,6 +590,10 @@ export function TaxPackPage() {
       <Link to="/" className="text-brand font-medium hover:underline text-sm">
         Home
       </Link>
+
+      {previewFile ? (
+        <TaxFilePreview file={previewFile} onClose={closePreview} />
+      ) : null}
     </div>
   );
 }

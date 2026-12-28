@@ -2,6 +2,7 @@ import {
   buildFieldMap,
   type FieldMapRow,
   type StatementResult,
+  type TaxCreditsInput,
   type TaxComputationResult,
   type TaxForm,
 } from "@easy-invoice/tax";
@@ -9,8 +10,14 @@ import { DEFAULT_YA } from "./taxProfileDefaults";
 import {
   buildDashboard,
   buildYaTaxContext,
+  reliefLabel,
   type DashboardReliefRow,
+  type YaTaxContext,
 } from "./taxDashboard";
+import type {
+  BusinessComputationFigures,
+  CapitalAllowanceSource,
+} from "./taxBusinessYear";
 import { buildStatementsPage } from "./taxStatements";
 import type { TaxLedgerLine, TaxState, TaxVaultFile } from "./taxStorage";
 
@@ -45,6 +52,7 @@ export type EvidenceLedgerRow = {
   kind: TaxLedgerLine["kind"];
   amount: number;
   fileNumber: number | null;
+  fileId: string | null;
   evidence: string;
 };
 
@@ -82,6 +90,33 @@ export type PcbRebateZakatSummary = {
   tax_refund: number;
 };
 
+export type TaxSummaryBusiness = {
+  figures: BusinessComputationFigures;
+  incomeLines: number;
+  expenseLines: number;
+  expensesGross: number;
+  privateShare: number;
+  hpInterest: number;
+  capitalAllowanceSource: CapitalAllowanceSource;
+  assetAllowances: { name: string; amount: number }[];
+};
+
+export type TaxSummary = {
+  ya: number;
+  /** True while the YA file is incomplete and figures may still change. */
+  isEstimate: boolean;
+  result: TaxComputationResult;
+  employmentIncome: number;
+  businessIncome: number;
+  otherIncome: number;
+  business: TaxSummaryBusiness | null;
+  reliefs: { key: string; label: string; amount: number }[];
+  donationsApproved: number;
+  /** Credits held fixed when simulating a different chargeable income. */
+  credits: Omit<TaxCreditsInput, "chargeable_income">;
+  unusedReliefRoom: number;
+};
+
 export type TaxPackModel = {
   ya: number;
   form: TaxForm;
@@ -102,6 +137,7 @@ export type TaxPackModel = {
   dividendExempt: number;
   dividendExcess: number;
   computation: TaxComputationResult | null;
+  summary: TaxSummary | null;
   fieldMap: FieldMapRow[];
   pcbRebateZakat: PcbRebateZakatSummary | null;
   showStatements: boolean;
@@ -174,11 +210,77 @@ export function buildEvidenceIndex(state: TaxState): EvidenceIndex {
       kind: line.kind,
       amount: line.amount,
       fileNumber,
+      fileId: fileNumber == null ? null : (line.vault_file_id ?? null),
       evidence: fileNumber == null ? "evidence missing" : `File ${fileNumber}`,
     };
   });
 
   return { groups, ledgerLines };
+}
+
+function buildSummaryBusiness(
+  state: TaxState,
+  context: YaTaxContext,
+): TaxSummaryBusiness | null {
+  if (context.form !== "B") return null;
+  const { businessYear } = context;
+  const countLines = (kind: TaxLedgerLine["kind"]) =>
+    yaLedger(state).filter((line) => line.kind === kind).length;
+  return {
+    figures: businessYear.computation,
+    incomeLines: countLines("business_income"),
+    expenseLines: countLines("business_expense"),
+    expensesGross: businessYear.totals.expenses_gross,
+    privateShare: businessYear.totals.private_share,
+    hpInterest: businessYear.assets.hp_interest_business,
+    capitalAllowanceSource: businessYear.capitalAllowanceSource,
+    assetAllowances:
+      businessYear.capitalAllowanceSource === "register"
+        ? businessYear.assets.rows
+            .filter((row) => (row.capital_allowance?.claimable ?? 0) > 0)
+            .map((row) => ({
+              name: row.asset.name,
+              amount: row.capital_allowance!.claimable,
+            }))
+        : [],
+  };
+}
+
+function buildTaxSummary(
+  state: TaxState,
+  context: YaTaxContext,
+): TaxSummary | null {
+  const result = context.computation ?? context.estimate;
+  if (!result) return null;
+  const isEstimate = context.computation == null;
+  if (isEstimate && result.aggregate_income <= 0 && result.tax_charged <= 0) {
+    return null;
+  }
+  return {
+    ya: DEFAULT_YA,
+    isEstimate,
+    result,
+    employmentIncome: context.employmentIncome,
+    businessIncome: context.businessIncome,
+    otherIncome: round2(
+      result.aggregate_income - context.employmentIncome - result.business_profit,
+    ),
+    business: buildSummaryBusiness(state, context),
+    reliefs: Object.entries(result.reliefs.claimed)
+      .filter(([, amount]) => amount > 0)
+      .map(([key, amount]) => ({ key, label: reliefLabel(key), amount })),
+    donationsApproved: context.year.approved_donations,
+    credits: {
+      dividend_tax: result.dividend_tax,
+      zakat_fitrah: context.year.zakat_fitrah,
+      pcb: result.pcb,
+    },
+    unusedReliefRoom: context.unusedReliefRoom,
+  };
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
 }
 
 export function buildTaxPack(state: TaxState): TaxPackModel {
@@ -254,6 +356,7 @@ export function buildTaxPack(state: TaxState): TaxPackModel {
     dividendExempt,
     dividendExcess,
     computation,
+    summary: buildTaxSummary(state, context),
     fieldMap,
     pcbRebateZakat,
     showStatements: context.form === "B",

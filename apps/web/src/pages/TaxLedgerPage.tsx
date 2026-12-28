@@ -18,11 +18,13 @@ import { useBackdropClose } from "@/hooks/useBackdropClose";
 import { useDocumentOps } from "@/hooks/useDocument";
 import { useOrganization } from "@/hooks/useOrganization";
 import { useSelfBilled } from "@/hooks/useSelfBilled";
+import { resolveDocumentSeller } from "@/lib/bulkDownloadDocuments";
 import {
   FORM_BE_IMPORT_BLOCKED,
   importAmount,
   importDocumentAsBusinessIncome,
 } from "@/lib/taxImport";
+import { attachInvoiceEvidence } from "@/lib/taxInvoiceEvidence";
 import {
   DEFAULT_LEDGER_MONTH_FILTER,
   DEFAULT_LEDGER_PAGE_SIZE,
@@ -183,7 +185,7 @@ function formatRm(amount: number): string {
 export function TaxLedgerPage() {
   const { user } = useAuth();
   const { orgId, settings } = useOrganization(user?.id);
-  const { listDocuments } = useDocumentOps(orgId, settings);
+  const { listDocuments, loadDocument } = useDocumentOps(orgId, settings);
   const { listInvoices } = useSelfBilled(orgId, settings);
   const [ledger, setLedger] = useState<TaxLedgerLine[]>([]);
   const [vault, setVault] = useState<TaxVaultFile[]>([]);
@@ -468,7 +470,22 @@ export function TaxLedgerPage() {
         return;
       }
       setDuplicate(null);
-      toast.success("Imported as business income");
+      try {
+        const form = await loadDocument(doc.id);
+        if (!form) throw new Error("Source document not found");
+        await attachInvoiceEvidence(result.line, {
+          form,
+          seller: resolveDocumentSeller(doc.id, orgId, settings),
+        });
+        reloadLedger();
+        toast.success("Imported as business income with the invoice PDF attached");
+      } catch (error) {
+        toast.warning(
+          `Imported as business income, but the invoice PDF could not be attached: ${
+            error instanceof Error ? error.message : String(error)
+          }. Use "Attach invoice PDFs" on the MyTax pack page to retry.`,
+        );
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Save failed");
     } finally {

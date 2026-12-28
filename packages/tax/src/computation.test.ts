@@ -1,5 +1,70 @@
 import { describe, expect, it } from "vitest";
-import { computeTax, taxOnChargeableIncome } from "./computation";
+import {
+  bracketHints,
+  computeTax,
+  taxBracketFor,
+  taxFromChargeableIncome,
+  taxOnChargeableIncome,
+} from "./computation";
+
+const noCredits = { dividend_tax: 0, zakat_fitrah: 0, pcb: 0 };
+
+describe("taxBracketFor", () => {
+  it("puts a band's upper edge in that band", () => {
+    expect(taxBracketFor(35000).rate).toBe(0.03);
+    expect(taxBracketFor(35001).rate).toBe(0.06);
+  });
+  it("puts 0 in the 0 percent band", () => {
+    expect(taxBracketFor(0)).toMatchObject({ index: 0, from: 0, upTo: 5000, rate: 0 });
+  });
+  it("uses the top band above 2 million", () => {
+    expect(taxBracketFor(5_000_000).rate).toBe(0.3);
+  });
+});
+
+describe("taxFromChargeableIncome", () => {
+  it("applies rebate, zakat, and PCB like computeTax", () => {
+    const result = taxFromChargeableIncome({
+      chargeable_income: 35000,
+      dividend_tax: 0,
+      zakat_fitrah: 500,
+      pcb: 0,
+    });
+    expect(result.tax_charged).toBe(600);
+    expect(result.rebate).toBe(400);
+    expect(result.zakat).toBe(200);
+    expect(result.tax_after_credits).toBe(0);
+  });
+  it("refunds PCB above the tax for the year", () => {
+    const result = taxFromChargeableIncome({ ...noCredits, chargeable_income: 51000, pcb: 2000 });
+    expect(result.tax_after_credits).toBe(1610);
+    expect(result.tax_refund).toBe(390);
+    expect(result.tax_payable).toBe(0);
+  });
+});
+
+describe("bracketHints", () => {
+  it("shows the distance and saving to drop from 25 to 19 percent", () => {
+    const hints = bracketHints({ ...noCredits, chargeable_income: 103000 });
+    expect(hints.current.rate).toBe(0.25);
+    expect(hints.lower?.bracket.rate).toBe(0.19);
+    expect(hints.lower?.chargeable_income).toBe(100000);
+    expect(hints.lower?.distance).toBe(3000);
+    expect(hints.lower?.tax_difference).toBe(-750);
+    expect(hints.higher?.bracket.rate).toBe(0.26);
+    expect(hints.higher?.distance).toBe(297000);
+    expect(hints.higher?.tax_difference).toBe(74250);
+  });
+  it("includes the RM400 rebate when dropping to 35000", () => {
+    const hints = bracketHints({ ...noCredits, chargeable_income: 40000 });
+    expect(hints.lower?.distance).toBe(5000);
+    expect(hints.lower?.tax_difference).toBe(-700);
+  });
+  it("has no lower band in the 0 percent band and no higher band at the top", () => {
+    expect(bracketHints({ ...noCredits, chargeable_income: 3000 }).lower).toBeNull();
+    expect(bracketHints({ ...noCredits, chargeable_income: 3_000_000 }).higher).toBeNull();
+  });
+});
 
 describe("taxOnChargeableIncome", () => {
   it("is 0 at 5000", () => {
