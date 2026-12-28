@@ -4,6 +4,16 @@ import { formatRm } from "@/lib/taxDashboard";
 import { continuityIssues } from "@/lib/bank/proof";
 import { sortStatements } from "@/lib/bank/bankPage";
 import type { BankLineRecord, BankStatementRecord } from "@/lib/bank/types";
+import type { ReviewProgress } from "@/hooks/useBankAccountant";
+import { BankAiProgress, Spinner } from "./BankAiProgress";
+
+export type ImportProgress = {
+  done: number;
+  total: number;
+  file: string;
+  /** Set while records are being proposed for the file's lines. */
+  review: ReviewProgress | null;
+};
 
 function formatDate(iso: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
@@ -20,7 +30,7 @@ export function BankStatementsTab({
 }: {
   statements: BankStatementRecord[];
   lines: BankLineRecord[];
-  importing: { done: number; total: number } | null;
+  importing: ImportProgress | null;
   onFiles: (files: File[]) => void;
   onDelete: (statement: BankStatementRecord) => void;
 }) {
@@ -41,6 +51,16 @@ export function BankStatementsTab({
         hint="Hong Leong statements are read directly; other banks are read by the AI accountant"
         busyLabel="Reading statement"
       />
+      {importing ? (
+        importing.review && importing.review.current.length > 0 ? (
+          <BankAiProgress title={`Proposing records for ${importing.file}`} progress={importing.review} />
+        ) : (
+          <div role="status" aria-live="polite" className="flex items-center gap-2 text-sm text-slate-700">
+            <Spinner className="h-4 w-4 text-brand" />
+            Reading {importing.file} and checking every balance…
+          </div>
+        )
+      ) : null}
       <label
         htmlFor="bank-statement-input"
         className="inline-flex cursor-pointer rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark sm:hidden"

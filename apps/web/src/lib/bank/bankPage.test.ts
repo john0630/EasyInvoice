@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { bankLineRecord } from "./__fixtures__/bankLines";
-import { groupReviewLines, openDocumentsFrom, statementBalanceAt } from "./bankPage";
+import {
+  chunkLines,
+  groupReviewLines,
+  openDocumentsFrom,
+  statementBalanceAt,
+  withProposals,
+} from "./bankPage";
 import type { BankStatementRecord, Proposal } from "./types";
 
 const base: Proposal = {
@@ -43,6 +49,49 @@ describe("groupReviewLines", () => {
     expect(groups.needsInput.map((line) => line.id)).toEqual(["ask", "question"]);
     expect(groups.lowConfidence.map((line) => line.id)).toEqual(["low"]);
     expect(groups.ready.map((line) => line.id)).toEqual(["rule", "high"]);
+  });
+});
+
+describe("chunkLines", () => {
+  it("splits lines into batches of the given size", () => {
+    const lines = ["a", "b", "c", "d", "e"].map((id) => bankLineRecord(id));
+    expect(chunkLines(lines, 2).map((batch) => batch.map((line) => line.id))).toEqual([
+      ["a", "b"],
+      ["c", "d"],
+      ["e"],
+    ]);
+    expect(chunkLines([], 2)).toEqual([]);
+  });
+});
+
+describe("withProposals", () => {
+  it("applies proposals to the stored lines that are still pending", () => {
+    const answer = { ...base, explanation: "new" };
+    const stored = [
+      bankLineRecord("a", { details: ["edited since"] }),
+      bankLineRecord("b", { status: "accepted", proposal: base }),
+    ];
+    const updated = withProposals(
+      [bankLineRecord("a"), bankLineRecord("b"), bankLineRecord("gone")],
+      stored,
+      new Map([
+        ["a", answer],
+        ["b", answer],
+        ["gone", answer],
+      ]),
+    );
+    expect(updated).toEqual([{ ...stored[0], proposal: answer }]);
+  });
+
+  it("lets the caller keep the earlier proposal", () => {
+    const earlier = { ...base, explanation: "earlier" };
+    const updated = withProposals(
+      [bankLineRecord("a", { proposal: earlier })],
+      [bankLineRecord("a", { proposal: earlier })],
+      new Map([["a", { ...base, action: "needs_input" as const }]]),
+      (current, next) => (next.action === "needs_input" ? current.proposal : next),
+    );
+    expect(updated[0].proposal).toBe(earlier);
   });
 });
 

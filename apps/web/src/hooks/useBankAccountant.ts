@@ -18,7 +18,7 @@ import {
 import { persistUploadedTaxVaultFile, resolveUploadMimeType, uploadTaxFile } from "@/lib/taxUploads";
 import { buildAccountantContext } from "@/lib/bank/accountantContext";
 import { readReceiptWithAi, type ReceiptReading } from "@/lib/bank/aiAccountant";
-import { openDocumentsFrom, type SourceDocument } from "@/lib/bank/bankPage";
+import { chunkLines, openDocumentsFrom, withProposals, type SourceDocument } from "@/lib/bank/bankPage";
 import {
   deleteBankStatement,
   deletePayeeRule,
@@ -37,6 +37,21 @@ import { proposeForLines } from "@/lib/bank/propose";
 import type { BankLineRecord, BankState, Proposal } from "@/lib/bank/types";
 
 export type RememberOption = { contains: string } | null;
+
+/** Lines per AI request; small enough that progress moves every few seconds. */
+const PROPOSE_BATCH_SIZE = 10;
+
+export type ReviewProgress = { done: number; total: number; current: BankLineRecord[] };
+
+export type ProposeOptions = {
+  /** Owner answers to earlier questions, by bank line id. */
+  answers?: Record<string, string>;
+  onProgress?: (progress: ReviewProgress) => void;
+  /** Checked before each batch; the batch already sent still finishes. */
+  shouldStop?: () => boolean;
+};
+
+export type ProposeResult = { done: number; total: number; stopped: boolean };
 
 function readDataUrl(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -109,23 +124,30 @@ export function useBankAccountant(orgId: string | null, settings: OrganizationSe
     [bank.lines, tax.ledger],
   );
 
+  /** Proposes in small batches and saves each batch, so results appear while the rest are worked on. */
   const propose = useCallback(
-    async (lines: BankLineRecord[], apiKey: string, answers?: Record<string, string>) => {
-      if (lines.length === 0) return;
-      const current = loadBankState();
-      const proposals = await proposeForLines({
-        lines,
-        allLines: current.lines,
-        rules: current.rules,
-        documents: openDocuments,
-        ledger: loadTaxState().ledger,
-        context,
-        apiKey,
-        answers,
-      });
-      await saveBankLines(
-        lines.map((line) => ({ ...line, proposal: proposals.get(line.id) ?? line.proposal })),
-      );
+    async (lines: BankLineRecord[], apiKey: string, options: ProposeOptions = {}): Promise<ProposeResult> => {
+      const batches = chunkLines(lines, PROPOSE_BATCH_SIZE);
+      let done = 0;
+      for (const batch of batches) {
+        if (options.shouldStop?.()) return { done, total: lines.length, stopped: true };
+        options.onProgress?.({ done, total: lines.length, current: batch });
+        const current = loadBankState();
+        const proposals = await proposeForLines({
+          lines: batch,
+          allLines: current.lines,
+          rules: current.rules,
+          documents: openDocuments,
+          ledger: loadTaxState().ledger,
+          context,
+          apiKey,
+          answers: options.answers,
+        });
+        await saveBankLines(withProposals(batch, loadBankState().lines, proposals));
+        done += batch.length;
+      }
+      options.onProgress?.({ done, total: lines.length, current: [] });
+      return { done, total: lines.length, stopped: false };
     },
     [openDocuments, context],
   );
@@ -146,11 +168,9 @@ export function useBankAccountant(orgId: string | null, settings: OrganizationSe
         apiKey: "",
       });
       await saveBankLines(
-        targets.map((line) => {
-          const next = proposals.get(line.id);
-          const keep = next?.action === "needs_input" && line.proposal?.origin === "ai";
-          return { ...line, proposal: keep ? line.proposal : (next ?? line.proposal) };
-        }),
+        withProposals(targets, loadBankState().lines, proposals, (line, next) =>
+          next.action === "needs_input" && line.proposal?.origin === "ai" ? line.proposal : next,
+        ),
       );
     },
     [openDocuments, context],
@@ -161,6 +181,7 @@ export function useBankAccountant(orgId: string | null, settings: OrganizationSe
       file: File,
       apiKey: string,
       replace: boolean,
+      onProgress?: (progress: ReviewProgress) => void,
     ): Promise<ImportFileResult> => {
       const result = await importStatementFile(
         file,
@@ -181,6 +202,7 @@ export function useBankAccountant(orgId: string | null, settings: OrganizationSe
         await propose(
           result.lines.filter((line) => line.status === "pending"),
           apiKey,
+          { onProgress },
         );
       }
       return result;

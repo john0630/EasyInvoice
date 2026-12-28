@@ -6,6 +6,7 @@ import { LEDGER_KIND_LABELS } from "@/lib/taxLedgerPage";
 import type { ReceiptReading } from "@/lib/bank/aiAccountant";
 import { summariseMissingEvidence, type MissingEvidenceItem } from "@/lib/bank/evidence";
 import { matchReceipt, type ReceiptCandidate } from "@/lib/bank/receiptMatch";
+import { Spinner } from "./BankAiProgress";
 
 type ReadReceipt = {
   key: string;
@@ -36,7 +37,7 @@ export function BankEvidenceTab({
 }) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [reading, setReading] = useState<{ done: number; total: number } | null>(null);
+  const [reading, setReading] = useState<{ done: number; total: number; file: string } | null>(null);
   const [receipts, setReceipts] = useState<ReadReceipt[]>([]);
   const summary = summariseMissingEvidence(items);
 
@@ -57,9 +58,9 @@ export function BankEvidenceTab({
       toast.error("Enter an OpenAI API key so the AI can read the receipts");
       return;
     }
-    setReading({ done: 0, total: files.length });
     const results: ReadReceipt[] = [];
     for (const [index, file] of files.entries()) {
+      setReading({ done: index, total: files.length, file: file.name });
       const key = `${file.name}-${file.size}-${Date.now()}-${index}`;
       try {
         const receipt = await onReadReceipt(file);
@@ -75,7 +76,6 @@ export function BankEvidenceTab({
           choice: "",
         });
       }
-      setReading({ done: index + 1, total: files.length });
     }
     setReading(null);
     setReceipts((current) => [...results, ...current]);
@@ -117,6 +117,12 @@ export function BankEvidenceTab({
         prompt="Drag receipts here and the AI will match them"
         busyLabel="Reading receipt"
       />
+      {reading ? (
+        <div role="status" aria-live="polite" className="flex items-center gap-2 text-sm text-slate-700">
+          <Spinner className="h-4 w-4 text-violet-600" />
+          The AI is reading {reading.file} and looking for the matching payment…
+        </div>
+      ) : null}
 
       {receipts.length > 0 ? (
         <section className="space-y-2">

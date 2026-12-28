@@ -1,12 +1,12 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { NavIcon } from "@/components/nav/NavIcon";
 import { BankEvidenceTab } from "@/components/tax/bank/BankEvidenceTab";
-import { BankReviewTab } from "@/components/tax/bank/BankReviewTab";
-import { BankStatementsTab } from "@/components/tax/bank/BankStatementsTab";
+import { BankReviewTab, type ReviewRun } from "@/components/tax/bank/BankReviewTab";
+import { BankStatementsTab, type ImportProgress } from "@/components/tax/bank/BankStatementsTab";
 import { useAuth } from "@/hooks/useAuth";
-import { useBankAccountant, type RememberOption } from "@/hooks/useBankAccountant";
+import { useBankAccountant, type RememberOption, type ReviewProgress } from "@/hooks/useBankAccountant";
 import { useOrganization } from "@/hooks/useOrganization";
 import { currentYaForm } from "@/lib/taxDashboard";
 import type { BankLineRecord, BankStatementRecord, Proposal } from "@/lib/bank/types";
@@ -24,8 +24,11 @@ export function TaxBankPage() {
   const { bank, tax } = accountant;
   const [tab, setTab] = useState<Tab>(bank.statements.length > 0 ? "review" : "statements");
   const [apiKey, setApiKey] = useState("");
-  const [importing, setImporting] = useState<{ done: number; total: number } | null>(null);
+  const [importing, setImporting] = useState<ImportProgress | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [reviewRun, setReviewRun] = useState<ReviewRun | null>(null);
+  const [activity, setActivity] = useState<ReviewProgress | null>(null);
+  const stopRef = useRef(false);
   const aiReady = apiKey.trim().length > 0;
 
   if (currentYaForm(tax) !== "B") {
@@ -50,16 +53,19 @@ export function TaxBankPage() {
       toast.error("Choose bank statement PDFs");
       return;
     }
-    setImporting({ done: 0, total: pdfs.length });
+    setImporting({ done: 0, total: pdfs.length, file: pdfs[0].name, review: null });
     let imported = 0;
     for (const [index, file] of pdfs.entries()) {
+      setImporting({ done: index, total: pdfs.length, file: file.name, review: null });
+      const onProgress = (review: ReviewProgress) =>
+        setImporting((previous) => (previous ? { ...previous, review } : previous));
       try {
-        let result = await accountant.importFiles(file, apiKey, false);
+        let result = await accountant.importFiles(file, apiKey, false, onProgress);
         if (result.status === "duplicate") {
           const replace = window.confirm(
             `${file.name} covers the same period as ${result.existing.original_filename || "an imported statement"}. Replace it? Lines already in the ledger keep their records.`,
           );
-          if (replace) result = await accountant.importFiles(file, apiKey, true);
+          if (replace) result = await accountant.importFiles(file, apiKey, true, onProgress);
         }
         if (result.status === "error") toast.error(`${file.name}: ${result.error}`);
         if (result.status === "imported") {
@@ -71,7 +77,6 @@ export function TaxBankPage() {
       } catch (error) {
         toast.error(`${file.name}: ${errorMessage(error, "Import failed")}`);
       }
-      setImporting({ done: index + 1, total: pdfs.length });
     }
     setImporting(null);
     if (imported > 0) {
@@ -94,6 +99,35 @@ export function TaxBankPage() {
     }
   };
 
+  const runAccountant = async (lines: BankLineRecord[], title: string, answers?: Record<string, string>) => {
+    if (lines.length === 0 || reviewRun) return;
+    stopRef.current = false;
+    setReviewRun({
+      title,
+      targets: lines.map((line) => line.id),
+      progress: { done: 0, total: lines.length, current: [] },
+      stopping: false,
+    });
+    try {
+      const result = await accountant.propose(lines, apiKey, {
+        answers,
+        onProgress: (progress) => setReviewRun((previous) => (previous ? { ...previous, progress } : previous)),
+        shouldStop: () => stopRef.current,
+      });
+      if (result.stopped) toast.info(`Stopped after ${result.done} of ${result.total} line(s)`);
+      else toast.success(`The AI accountant reviewed ${result.total} line(s)`);
+    } catch (error) {
+      toast.error(errorMessage(error, "The AI accountant could not finish"));
+    } finally {
+      setReviewRun(null);
+    }
+  };
+
+  const stopAccountant = () => {
+    stopRef.current = true;
+    setReviewRun((previous) => (previous ? { ...previous, stopping: true } : previous));
+  };
+
   const run = async (id: string, task: () => Promise<unknown>, success?: string) => {
     setBusyId(id);
     try {
@@ -111,23 +145,28 @@ export function TaxBankPage() {
       void run(line.id, () => accountant.accept(line, proposal, remember)),
     onReject: (line: BankLineRecord) => void run(line.id, () => accountant.reject(line)),
     onAnswer: (line: BankLineRecord, answer: string) =>
-      void run(line.id, () => accountant.propose([line], apiKey, { [line.id]: answer })),
+      void runAccountant([line], "The AI accountant is reconsidering", { [line.id]: answer }),
     onUnpost: (line: BankLineRecord) =>
       void run(line.id, () => accountant.unpost(line), "Returned to the review queue"),
   };
 
-  const acceptReady = (lines: BankLineRecord[]) =>
+  const acceptLines = (lines: BankLineRecord[]) =>
     void run("all", async () => {
       let accepted = 0;
       const failures: string[] = [];
-      for (const line of lines) {
-        if (!line.proposal) continue;
-        try {
-          await accountant.accept(line, line.proposal);
-          accepted += 1;
-        } catch (error) {
-          failures.push(`${line.counterparty || line.type_text}: ${errorMessage(error, "failed")}`);
+      const toAccept = lines.filter((line) => line.proposal && line.proposal.action !== "needs_input");
+      try {
+        for (const [index, line] of toAccept.entries()) {
+          setActivity({ done: index, total: toAccept.length, current: [line] });
+          try {
+            await accountant.accept(line, line.proposal!);
+            accepted += 1;
+          } catch (error) {
+            failures.push(`${line.counterparty || line.type_text}: ${errorMessage(error, "failed")}`);
+          }
         }
+      } finally {
+        setActivity(null);
       }
       if (accepted > 0) toast.success(`${accepted} line(s) recorded`);
       if (failures.length > 0) toast.error(failures.slice(0, 3).join("\n"));
@@ -213,12 +252,13 @@ export function TaxBankPage() {
           profiles={tax.usageProfiles}
           ya={accountant.context.ya}
           busyId={busyId}
+          run={reviewRun}
+          activity={activity}
           aiReady={aiReady}
           handlers={handlers}
-          onAcceptReady={acceptReady}
-          onRunAccountant={(lines) =>
-            void run("all", () => accountant.propose(lines, apiKey), "The AI accountant has reviewed the lines")
-          }
+          onAcceptLines={acceptLines}
+          onRunAccountant={(lines, title) => void runAccountant(lines, title)}
+          onStopAccountant={stopAccountant}
           onRecheck={(lines) => void run("all", () => accountant.recheck(lines), "Matches checked again")}
           onDeleteRule={(rule) => void run(rule.id, () => accountant.deletePayeeRule(rule.id), "Payee forgotten")}
         />

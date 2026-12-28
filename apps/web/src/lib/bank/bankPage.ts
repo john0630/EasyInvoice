@@ -1,6 +1,6 @@
 import type { OpenDocument } from "./invoiceMatch";
 import { round2 } from "./parsers/common";
-import type { BankLineRecord, BankStatementRecord } from "./types";
+import type { BankLineRecord, BankStatementRecord, Proposal } from "./types";
 
 export type SourceDocument = {
   id: string;
@@ -66,6 +66,34 @@ export function groupReviewLines(lines: BankLineRecord[]): ReviewGroups {
   groups.ready.sort(byDate);
   groups.unreviewed.sort(byDate);
   return groups;
+}
+
+export function chunkLines<T>(lines: T[], size: number): T[][] {
+  const batches: T[][] = [];
+  for (let start = 0; start < lines.length; start += size) batches.push(lines.slice(start, start + size));
+  return batches;
+}
+
+/**
+ * New proposals applied to the stored copy of each target line. Lines the
+ * user accepted, rejected or deleted while the proposals were being worked
+ * out are left alone.
+ */
+export function withProposals(
+  targets: BankLineRecord[],
+  stored: BankLineRecord[],
+  proposals: ReadonlyMap<string, Proposal>,
+  choose: (current: BankLineRecord, next: Proposal) => Proposal | null = (_current, next) => next,
+): BankLineRecord[] {
+  const byId = new Map(stored.map((line) => [line.id, line]));
+  const updated: BankLineRecord[] = [];
+  for (const target of targets) {
+    const current = byId.get(target.id);
+    const next = proposals.get(target.id);
+    if (!current || current.status !== "pending" || !next) continue;
+    updated.push({ ...current, proposal: choose(current, next) });
+  }
+  return updated;
 }
 
 export function sortStatements(statements: BankStatementRecord[]): BankStatementRecord[] {

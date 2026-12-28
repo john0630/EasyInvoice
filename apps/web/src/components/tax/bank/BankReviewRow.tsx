@@ -6,6 +6,7 @@ import type { TaxLedgerKind, TaxLedgerLine } from "@/lib/taxStorage";
 import type { OpenDocument } from "@/lib/bank/invoiceMatch";
 import type { BankLineRecord, Proposal } from "@/lib/bank/types";
 import type { RememberOption } from "@/hooks/useBankAccountant";
+import { Spinner } from "./BankAiProgress";
 
 const OUT_KINDS: TaxLedgerKind[] = [
   "business_expense",
@@ -272,6 +273,9 @@ export function BankReviewRow({
   profiles,
   ya,
   busy,
+  aiState = null,
+  selected,
+  onSelect,
   onAccept,
   onReject,
   onAnswer,
@@ -283,6 +287,9 @@ export function BankReviewRow({
   profiles: UsageProfile[];
   ya: number;
   busy: boolean;
+  aiState?: "working" | "queued" | null;
+  selected?: boolean;
+  onSelect?: (selected: boolean) => void;
   onAccept: (proposal: Proposal, remember: RememberOption) => void;
   onReject: () => void;
   onAnswer: (answer: string) => void;
@@ -300,15 +307,40 @@ export function BankReviewRow({
     .join(" · ");
 
   return (
-    <li className="rounded-xl border border-slate-200 bg-white p-3">
+    <li
+      className={`rounded-xl border p-3 transition-colors ${
+        aiState === "working"
+          ? "border-violet-300 bg-violet-50/60 ring-2 ring-violet-200"
+          : selected
+            ? "border-brand/40 bg-sky-50/40"
+            : "border-slate-200 bg-white"
+      }`}
+    >
       <div className="flex flex-wrap items-start gap-3">
+        {onSelect ? (
+          <input
+            type="checkbox"
+            aria-label={`Select ${line.counterparty || line.type_text} on ${formatDate(line.date)}`}
+            className="mt-0.5 h-4 w-4 shrink-0 accent-brand"
+            checked={selected ?? false}
+            onChange={(event) => onSelect(event.target.checked)}
+          />
+        ) : null}
         <div className="w-20 shrink-0 text-xs text-slate-500">{formatDate(line.date)}</div>
         <div className="min-w-0 flex-1">
           <div className="font-medium text-slate-900">{line.counterparty || line.type_text}</div>
           <div className="truncate text-xs text-slate-500" title={bankText}>
             {bankText}
           </div>
-          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm">
+          {aiState === "working" ? (
+            <div className="mt-1.5 flex items-center gap-2 text-sm font-medium text-violet-800">
+              <Spinner className="h-3.5 w-3.5" />
+              The AI accountant is looking at this line…
+            </div>
+          ) : aiState === "queued" ? (
+            <div className="mt-1.5 text-sm text-slate-500">Waiting for the AI accountant…</div>
+          ) : null}
+          <div className={`mt-1.5 flex flex-wrap items-center gap-2 text-sm ${aiState ? "opacity-50" : ""}`}>
             <span className="font-medium text-slate-800">
               {proposalSummary(proposal, { documents, ledger, profiles, ya })}
             </span>
