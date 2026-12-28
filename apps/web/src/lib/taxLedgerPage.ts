@@ -76,6 +76,8 @@ export const LEDGER_KINDS: TaxLedgerKind[] = [
   "capital_purchase",
   "drawing",
   "hp_instalment",
+  "capital_introduced",
+  "investment",
 ];
 
 export const LEDGER_KIND_LABELS: Record<TaxLedgerKind, string> = {
@@ -91,6 +93,8 @@ export const LEDGER_KIND_LABELS: Record<TaxLedgerKind, string> = {
   capital_purchase: "Capital purchase",
   drawing: "Drawing",
   hp_instalment: "Financing instalment",
+  capital_introduced: "Capital introduced",
+  investment: "Investment",
 };
 
 export const MANUAL_LEDGER_KINDS: TaxLedgerKind[] = [
@@ -101,6 +105,8 @@ export const MANUAL_LEDGER_KINDS: TaxLedgerKind[] = [
   "capital_purchase",
   "drawing",
   "hp_instalment",
+  "capital_introduced",
+  "investment",
 ];
 
 export const WIZARD_LEDGER_KINDS: TaxLedgerKind[] = [
@@ -170,7 +176,8 @@ const SELF_BILLED_KINDS = new Set(["self_billed", "self-billed", "selfbilled"]);
 
 export function taxTreatmentForKind(kind: TaxLedgerKind): TaxTreatment {
   if (kind === "relief") return "relief";
-  if (kind === "personal") return "non_claimable";
+  if (kind === "personal" || kind === "investment") return "non_claimable";
+  if (kind === "capital_introduced") return "exempt";
   return "taxable";
 }
 

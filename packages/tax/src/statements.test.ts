@@ -49,6 +49,39 @@ describe("buildStatements", () => {
     expect(result.balance_sheet.difference).toBe(500);
     expect(result.balance_sheet.balanced).toBe(false);
   });
+
+  it("banks cash capital, other receipts and investments", () => {
+    const result = buildStatements({
+      ...EMPTY_STATEMENT_INPUT,
+      business_income: 10000,
+      expenses_gross: 1000,
+      expenses_business: 1000,
+      cash_capital_introduced: 50,
+      other_receipts: 15,
+      investments_paid: 5000,
+    });
+    expect(result.balance_sheet.cash).toBe(4065);
+    expect(result.balance_sheet.investments).toBe(5000);
+    expect(result.capital_account.capital_introduced).toBe(50);
+    expect(result.capital_account.other_receipts).toBe(15);
+    expect(result.capital_account.closing_capital).toBe(9065);
+    expect(result.balance_sheet.balanced).toBe(true);
+  });
+});
+
+describe("businessLedgerTotals bank movements", () => {
+  it("totals capital introduced, investments and statement other income", () => {
+    const ledger: EngineLedgerLine[] = [
+      { id: "a", ya: 2026, date: "2026-01-16", amount: 50, kind: "capital_introduced" },
+      { id: "b", ya: 2026, date: "2026-07-15", amount: 5000, kind: "investment" },
+      { id: "c", ya: 2026, date: "2026-10-01", amount: 11.63, kind: "other_income", source: "bank_statement" },
+      { id: "d", ya: 2026, date: "2026-10-01", amount: 900, kind: "other_income", source: "manual" },
+    ];
+    const totals = businessLedgerTotals(ledger, [], 2026);
+    expect(totals.cash_capital_introduced).toBe(50);
+    expect(totals.investments_paid).toBe(5000);
+    expect(totals.other_receipts).toBe(11.63);
+  });
 });
 
 function booksFor(

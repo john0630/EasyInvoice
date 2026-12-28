@@ -117,4 +117,5 @@ export type EngineLedgerLine = {
   usage_profile_id?: string | null;
   business_pct_override?: number | null;
   non_deductible_reason?: NonDeductibleReason | null;
+  source?: string;
 };

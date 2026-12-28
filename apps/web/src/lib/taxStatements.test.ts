@@ -97,6 +97,42 @@ describe("buildStatementsPage", () => {
     expect(model.statements?.balance_sheet.difference).toBe(0);
   });
 
+  it("balances bank capital, investments and statement interest", () => {
+    const profile = emptyTaxProfile();
+    profile.full_name = "Amina";
+    const year = emptyTaxYear();
+    year.has_business = true;
+    year.form = "B";
+    const interest: TaxLedgerLine = {
+      ...line("other_income", 15, "Bank interest", "oi-1"),
+      tax_treatment: "exempt",
+      source: "bank_statement",
+    };
+    const model = buildStatementsPage(
+      emptyState({
+        profile,
+        years: [year],
+        books: [{ ...task4Books, opening_cash: 0, opening_capital: 0 }],
+        ledger: [
+          line("business_income", 10000, "Sales", "bi-1"),
+          line("capital_introduced", 50, "Owner top-up", "ci-1"),
+          line("investment", 5000, "Unit trust", "inv-1"),
+          interest,
+        ],
+      }),
+    );
+    const statements = model.statements!;
+    expect(statements.balance_sheet.cash).toBe(5065);
+    expect(statements.balance_sheet.investments).toBe(5000);
+    expect(statements.profit_and_loss.net_profit).toBe(10000);
+    expect(statements.balance_sheet.balanced).toBe(true);
+    expect(model.pack?.balanceSheet.some((row) => row.label === "INVESTMENTS (AT COST)")).toBe(true);
+    expect(
+      model.pack?.capitalAccount.some((row) => row.label === "OTHER RECEIPTS (NON-BUSINESS)"),
+    ).toBe(true);
+    expect(model.pack?.trialBalance.balanced).toBe(true);
+  });
+
   it("keeps employment income out of business P&L", () => {
     const profile = emptyTaxProfile();
     profile.full_name = "Amina";

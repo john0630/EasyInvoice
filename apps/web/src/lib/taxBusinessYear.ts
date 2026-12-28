@@ -101,6 +101,9 @@ export function buildBusinessYear(input: BusinessYearInput): BusinessYear {
     opening_liabilities: assets.hp_opening_liability,
     closing_liabilities: assets.hp_closing_liability,
     cash_drawings: totals.cash_drawings,
+    cash_capital_introduced: totals.cash_capital_introduced,
+    other_receipts: totals.other_receipts,
+    investments_paid: totals.investments_paid,
   };
 
   return {

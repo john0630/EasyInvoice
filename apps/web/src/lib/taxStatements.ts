@@ -476,16 +476,27 @@ export function buildTrialBalance(input: {
   pushSigned(rows, "2000/000", "FIXED ASSETS AT COST", fixed.cost);
   pushTb(rows, "2050/000", "ACCUMULATED DEPRECIATION", 0, fixed.accumulated);
   pushSigned(rows, "3000/000", "TRADE DEBTORS", statements.balance_sheet.receivables);
+  pushSigned(rows, "3005/000", "INVESTMENTS", statements.balance_sheet.investments);
+  if (statements.capital_account.other_receipts !== 0) {
+    pushTb(rows, "1020/000", "OTHER RECEIPTS (NON-BUSINESS)", 0, statements.capital_account.other_receipts);
+  }
 
   const mtdCash = round2(
     input.ledger
       .filter(inMonth)
       .reduce((sum, item) => {
-        if (item.kind === "business_income") return sum + item.amount;
+        if (
+          item.kind === "business_income" ||
+          item.kind === "capital_introduced" ||
+          (item.kind === "other_income" && item.source === "bank_statement")
+        ) {
+          return sum + item.amount;
+        }
         if (
           item.kind === "business_expense" ||
           item.kind === "drawing" ||
           item.kind === "hp_instalment" ||
+          item.kind === "investment" ||
           (item.kind === "capital_purchase" && !item.asset_id)
         ) {
           return sum - item.amount;
@@ -604,6 +615,9 @@ function buildProfitAndLoss(input: {
   if (capital.capital_introduced !== 0) {
     lines.push(line("CAPITAL INTRODUCED", capital.capital_introduced, "item"));
   }
+  if (capital.other_receipts !== 0) {
+    lines.push(line("OTHER RECEIPTS (NON-BUSINESS)", capital.other_receipts, "item"));
+  }
   lines.push(line("NET PROFIT/(LOSS)", pl.net_profit, "item"));
   if (capital.drawings !== 0) {
     lines.push(line("DRAWINGS", -capital.drawings, "item"));
@@ -644,7 +658,8 @@ function buildBalanceSheet(input: {
   const openingFixed = businessYear.statementInput.opening_fixed_assets;
   const openingHp = openingHpSplit(input.state, businessYear);
 
-  const currentAssets = Math.max(cash, 0) + statements.balance_sheet.receivables;
+  const investments = statements.balance_sheet.investments;
+  const currentAssets = Math.max(cash, 0) + statements.balance_sheet.receivables + investments;
   const openingCurrentAssets =
     Math.max(openingCash, 0) + input.books.opening_receivables;
   const currentLiabilities =
@@ -696,6 +711,9 @@ function buildBalanceSheet(input: {
       1,
     ),
   );
+  if (investments !== 0) {
+    lines.push(line("INVESTMENTS (AT COST)", investments, "item", 0, 1));
+  }
   if (cash >= 0 || openingCash >= 0) {
     lines.push(line("CASH AT BANK", Math.max(cash, 0), "item", Math.max(openingCash, 0), 1));
   }
@@ -766,6 +784,9 @@ function buildCapitalAccount(statements: StatementResult): StatementLine[] {
   const lines = [line("OPENING CAPITAL", capital.opening_capital, "item")];
   if (capital.capital_introduced !== 0) {
     lines.push(line("CAPITAL INTRODUCED", capital.capital_introduced, "item"));
+  }
+  if (capital.other_receipts !== 0) {
+    lines.push(line("OTHER RECEIPTS (NON-BUSINESS)", capital.other_receipts, "item"));
   }
   lines.push(line("NET PROFIT/(LOSS)", capital.net_profit, "item"));
   if (capital.private_use !== 0) {
@@ -1233,6 +1254,24 @@ function buildAccountNotes(input: {
       title: "Capital introduced",
       paragraphs: [
         `Capital introduced of ${rmAmount(introduced)} is money and assets the proprietor put into the business during the year, including assets paid for from personal funds.`,
+      ],
+    });
+  }
+  const otherReceipts = statements.capital_account.other_receipts;
+  if (otherReceipts !== 0) {
+    notes.push({
+      title: "Other receipts",
+      paragraphs: [
+        `Other receipts of ${rmAmount(otherReceipts)} are non-business income, such as bank interest, credited to the business bank account. They belong to the proprietor and are added to capital, not to business profit.`,
+      ],
+    });
+  }
+  const investments = statements.balance_sheet.investments;
+  if (investments !== 0) {
+    notes.push({
+      title: "Investments",
+      paragraphs: [
+        `Investments of ${rmAmount(investments)} were paid from the business bank account during the year and are shown at cost. They are not a business expense.`,
       ],
     });
   }

@@ -84,11 +84,13 @@ export type TaxLedgerKind =
   | "pcb"
   | "capital_purchase"
   | "hp_instalment"
-  | "drawing";
+  | "drawing"
+  | "capital_introduced"
+  | "investment";
 
 export type TaxTreatment = "taxable" | "exempt" | "relief" | "non_claimable";
 
-export type TaxLedgerSource = "manual" | "upload" | "invoice_import";
+export type TaxLedgerSource = "manual" | "upload" | "invoice_import" | "bank_statement";
 
 export type TaxLedgerLine = {
   id: string;
@@ -110,6 +112,8 @@ export type TaxLedgerLine = {
   business_pct_override?: number | null;
   asset_id?: string | null;
   non_deductible_reason?: NonDeductibleReason | null;
+  /** Bank statement line this record was posted from or reconciled to. */
+  bank_line_id?: string | null;
 };
 
 export type TaxVaultFile = {
@@ -333,6 +337,7 @@ function mapLedger(row: Record<string, unknown>): TaxLedgerLine {
     )
       ? (row.non_deductible_reason as NonDeductibleReason)
       : null,
+    bank_line_id: asString(row.bank_line_id) || null,
   };
 }
 
@@ -452,6 +457,7 @@ async function writeCloudLedgerLine(line: TaxLedgerLine): Promise<void> {
       business_pct_override: line.business_pct_override ?? null,
       asset_id: line.asset_id ?? null,
       non_deductible_reason: line.non_deductible_reason ?? null,
+      bank_line_id: line.bank_line_id ?? null,
       created_by: createdBy,
     },
     { onConflict: "organization_id,id" },

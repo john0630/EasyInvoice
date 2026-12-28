@@ -28,6 +28,12 @@ export type StatementInput = {
   opening_liabilities: number;
   closing_liabilities: number;
   cash_drawings: number;
+  /** Cash paid into the business account by the proprietor. */
+  cash_capital_introduced?: number;
+  /** Non-business receipts (such as bank interest) credited to the business account. */
+  other_receipts?: number;
+  /** Cash moved from the business account into investments, held at cost. */
+  investments_paid?: number;
 };
 
 export type StatementResult = {
@@ -43,6 +49,7 @@ export type StatementResult = {
   balance_sheet: {
     cash: number;
     receivables: number;
+    investments: number;
     assets: number;
     payables: number;
     liabilities: number;
@@ -53,6 +60,7 @@ export type StatementResult = {
   capital_account: {
     opening_capital: number;
     capital_introduced: number;
+    other_receipts: number;
     net_profit: number;
     cash_drawings: number;
     private_use: number;
@@ -74,6 +82,9 @@ export function buildStatements(input: StatementInput): StatementResult {
       input.disposal_gains -
       input.disposal_losses,
   );
+  const cashCapital = input.cash_capital_introduced ?? 0;
+  const otherReceipts = input.other_receipts ?? 0;
+  const investments = round2(input.investments_paid ?? 0);
   const cash = round2(
     input.opening_cash +
       input.business_income -
@@ -82,16 +93,20 @@ export function buildStatements(input: StatementInput): StatementResult {
       input.asset_cash_purchases -
       input.unregistered_asset_purchases +
       input.disposal_proceeds -
-      input.cash_drawings,
+      input.cash_drawings +
+      cashCapital +
+      otherReceipts -
+      investments,
   );
   const private_use = round2(
     input.expenses_gross - input.expenses_business + input.hp_interest_private,
   );
   const drawings = round2(input.cash_drawings + private_use);
+  const capital_introduced = round2(input.capital_introduced + cashCapital);
   const closing_capital = round2(
-    input.opening_capital + input.capital_introduced + net_profit - drawings,
+    input.opening_capital + capital_introduced + otherReceipts + net_profit - drawings,
   );
-  const left = cash + input.closing_receivables + input.closing_fixed_assets;
+  const left = cash + input.closing_receivables + investments + input.closing_fixed_assets;
   const right = input.closing_payables + input.closing_liabilities + closing_capital;
   const difference = round2(left - right);
   return {
@@ -107,6 +122,7 @@ export function buildStatements(input: StatementInput): StatementResult {
     balance_sheet: {
       cash,
       receivables: input.closing_receivables,
+      investments,
       assets: input.closing_fixed_assets,
       payables: input.closing_payables,
       liabilities: input.closing_liabilities,
@@ -116,7 +132,8 @@ export function buildStatements(input: StatementInput): StatementResult {
     },
     capital_account: {
       opening_capital: input.opening_capital,
-      capital_introduced: input.capital_introduced,
+      capital_introduced,
+      other_receipts: round2(otherReceipts),
       net_profit,
       cash_drawings: input.cash_drawings,
       private_use,

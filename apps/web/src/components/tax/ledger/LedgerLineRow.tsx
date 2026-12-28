@@ -24,12 +24,15 @@ const KIND_BADGE: Record<TaxLedgerKind, string> = {
   pcb: "bg-indigo-50 text-indigo-700 ring-indigo-200",
   personal: "bg-slate-100 text-slate-600 ring-slate-200",
   drawing: "bg-amber-50 text-amber-700 ring-amber-200",
+  capital_introduced: "bg-cyan-50 text-cyan-700 ring-cyan-200",
+  investment: "bg-sky-50 text-sky-700 ring-sky-200",
 };
 
 const SOURCE_LABELS: Record<TaxLedgerSource, string | null> = {
   manual: null,
   upload: "From upload",
   invoice_import: "Imported invoice",
+  bank_statement: "From bank statement",
 };
 
 function reliefLabel(key: string): string {
