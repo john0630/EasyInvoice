@@ -14,6 +14,7 @@ import { LedgerLineShareNote } from "@/components/tax/LedgerLineShareNote";
 import { LedgerLinkFields } from "@/components/tax/LedgerLinkFields";
 import { ReviewSuggestionHints } from "@/components/tax/ReviewSuggestionHints";
 import { useAuth } from "@/hooks/useAuth";
+import { useBackdropClose } from "@/hooks/useBackdropClose";
 import { useDocumentOps } from "@/hooks/useDocument";
 import { useOrganization } from "@/hooks/useOrganization";
 import { useSelfBilled } from "@/hooks/useSelfBilled";
@@ -228,6 +229,8 @@ export function TaxLedgerPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<ManualLedgerInput>(EMPTY_FORM);
   const [editSaving, setEditSaving] = useState(false);
+  const categoryInfoBackdrop = useBackdropClose(() => setCategoryInfoOpen(false));
+  const unclaimBackdrop = useBackdropClose(() => setUnclaimLine(null));
 
   const goToLedgerPage = (page: number) => {
     scrollLedgerLinesAfterPageChange.current = true;
@@ -719,14 +722,13 @@ export function TaxLedgerPage() {
       {categoryInfoOpen ? (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 px-4"
-          onClick={() => setCategoryInfoOpen(false)}
+          {...categoryInfoBackdrop}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="expense-head-info-title"
             className="max-h-[80vh] w-full max-w-lg overflow-y-auto rounded-lg bg-white p-4 shadow-lg"
-            onClick={(event) => event.stopPropagation()}
           >
             <div className="mb-3 flex items-start justify-between gap-3">
               <h2 id="expense-head-info-title" className="text-lg font-semibold">
@@ -761,14 +763,13 @@ export function TaxLedgerPage() {
       {unclaimLine ? (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 px-4"
-          onClick={() => setUnclaimLine(null)}
+          {...unclaimBackdrop}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="unclaim-expense-title"
             className="w-full max-w-md rounded-lg bg-white p-4 shadow-lg"
-            onClick={(event) => event.stopPropagation()}
           >
             <h2 id="unclaim-expense-title" className="text-lg font-semibold">
               Unclaim this expense?

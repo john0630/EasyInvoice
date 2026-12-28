@@ -16,6 +16,7 @@ import {
 import { AssetAssistant } from "@/components/tax/AssetAssistant";
 import { WizardField, WizardHelp, wizardInputClass } from "@/components/tax/TaxWizardUi";
 import { useAuth } from "@/hooks/useAuth";
+import { useBackdropClose } from "@/hooks/useBackdropClose";
 import { useOrganization } from "@/hooks/useOrganization";
 import { useSelfBilled } from "@/hooks/useSelfBilled";
 import type { AssetAssistantAnswers } from "@/lib/taxAssetAssistant";
@@ -68,6 +69,8 @@ function DisposalDialog({
   const [kind, setKind] = useState<AssetDisposalKind>(asset.disposal?.kind ?? "sold");
   const [saving, setSaving] = useState(false);
 
+  const backdrop = useBackdropClose(onClose);
+
   const save = async (disposal: TaxAsset["disposal"]) => {
     if (disposal && disposal.date < asset.acquired_on) {
       toast.error("Disposal date cannot be before the purchase date.");
@@ -85,8 +88,8 @@ function DisposalDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 px-4" onClick={onClose}>
-      <div className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 px-4" {...backdrop}>
+      <div className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-xl">
         <h2 className="text-lg font-semibold">Sold or scrapped: {asset.name}</h2>
         <div className="grid gap-2 sm:grid-cols-3">
           {(["sold", "scrapped", "written_off"] as const).map((value) => (

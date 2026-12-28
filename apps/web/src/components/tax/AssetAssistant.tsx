@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { YA2026_CAPITAL_ALLOWANCE, assetYearOf, odometerBusinessPct, type TaxAsset } from "@easy-invoice/tax";
 import { WizardField, WizardHelp, wizardInputClass } from "@/components/tax/TaxWizardUi";
+import { useBackdropClose } from "@/hooks/useBackdropClose";
 import {
   ASSET_CLASS_OPTIONS,
   OWNERSHIP_OPTIONS,
@@ -99,6 +100,7 @@ export function AssetAssistant({
   onClose: () => void;
   onSaved: (asset: TaxAsset) => void;
 }) {
+  const backdrop = useBackdropClose(onClose);
   const existingProfile = editAsset
     ? state.usageProfiles.find((profile) => profile.asset_id === editAsset.id)
     : undefined;
@@ -197,11 +199,10 @@ export function AssetAssistant({
   return (
     <div
       className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 px-4 py-6"
-      onClick={onClose}
+      {...backdrop}
     >
       <div
         className="flex max-h-full w-full max-w-2xl flex-col rounded-2xl bg-white shadow-xl"
-        onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-label="Asset assistant"
