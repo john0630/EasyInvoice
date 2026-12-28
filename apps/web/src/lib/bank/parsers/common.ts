@@ -16,6 +16,10 @@ const GENERIC_DETAILS = new Set([
   "INWARD ACH",
 ]);
 
+export function isGenericDetail(value: string): boolean {
+  return GENERIC_DETAILS.has(value.trim().toUpperCase());
+}
+
 export function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
