@@ -38,6 +38,8 @@ export type StatementPackPdf = {
   taxComputation: StatementPdfLine[];
   capitalAllowance: StatementPdfLine[];
   fixedAssets: StatementPdfLine[];
+  hirePurchase?: StatementPdfLine[];
+  usage?: StatementPdfLine[];
   selfBilledExpenses: {
     date: string;
     reference: string;
@@ -103,7 +105,6 @@ const styles = StyleSheet.create({
   },
   row: { flexDirection: "row", paddingVertical: 1.5 },
   itemLabel: { flex: 1 },
-  indent: { paddingLeft: 14 },
   amount: { width: 78, textAlign: "right" },
   bold: { fontFamily: "Helvetica-Bold" },
   subtotal: {
@@ -229,7 +230,7 @@ function StatementRows({
             <Text
               style={[
                 styles.itemLabel,
-                row.indent ? styles.indent : {},
+                row.indent ? { paddingLeft: 14 * row.indent } : {},
                 weight ?? {},
               ]}
             >
@@ -400,12 +401,37 @@ export function TaxStatementsPdf({ data }: { data: TaxStatementsPdfData }) {
         </Page>
       ) : null}
 
-      <Page size="A4" style={styles.page}>
+      <Page size="A4" style={styles.page} wrap>
         <Header pack={pack} title={`Fixed asset listing for year ${pack.ya}`} />
         <StatementRows
           lines={pack.fixedAssets}
           currentLabel="NET BOOK VALUE RM"
         />
+      </Page>
+
+      {pack.hirePurchase && pack.hirePurchase.length > 0 ? (
+        <Page size="A4" style={styles.page} wrap>
+          <Header
+            pack={pack}
+            title="Hire purchase schedule"
+            subtitle={`For the year ending ${pack.periodEnd}`}
+          />
+          <StatementRows lines={pack.hirePurchase} currentLabel="RM" />
+        </Page>
+      ) : null}
+
+      {pack.usage && pack.usage.length > 0 ? (
+        <Page size="A4" style={styles.page} wrap>
+          <Header
+            pack={pack}
+            title="Business use schedule"
+            subtitle={`For the year ending ${pack.periodEnd}`}
+          />
+          <StatementRows lines={pack.usage} currentLabel="RM" />
+        </Page>
+      ) : null}
+
+      <Page size="A4" style={styles.page} wrap>
         <Header
           pack={pack}
           title="Schedule CA"

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { TaxAsset, UsageProfile } from "@easy-invoice/tax";
 import { emptyTaxProfile, emptyTaxYear } from "./taxProfileDefaults";
 import {
   buildStatementsPage,
@@ -13,6 +14,8 @@ function emptyState(overrides: Partial<TaxState> = {}): TaxState {
     ledger: [],
     vault: [],
     books: [],
+    assets: [],
+    usageProfiles: [],
     ...overrides,
   };
 }
@@ -70,7 +73,7 @@ describe("buildStatementsPage", () => {
     const year = emptyTaxYear();
     year.has_business = true;
     year.form = "B";
-    year.capital_allowance = 0;
+    year.capital_allowance_manual_override = 0;
 
     const model = buildStatementsPage(
       emptyState({
@@ -102,7 +105,7 @@ describe("buildStatementsPage", () => {
     year.has_business = true;
     year.form = "B";
     year.ea_gross = 36000;
-    year.capital_allowance = 0;
+    year.capital_allowance_manual_override = 0;
 
     const model = buildStatementsPage(
       emptyState({
@@ -162,13 +165,13 @@ describe("buildStatementsPage", () => {
     expect(model.statements?.profit_and_loss.business_expenses).toBe(5550);
   });
 
-  it("balances the sheet after capital allowance when books are consistent", () => {
+  it("keeps a typed-in capital allowance out of the accounts and deducts it in the tax computation", () => {
     const profile = emptyTaxProfile();
     profile.full_name = "Amina";
     const year = emptyTaxYear();
     year.has_business = true;
     year.form = "B";
-    year.capital_allowance = 1000;
+    year.capital_allowance_manual_override = 1000;
 
     const model = buildStatementsPage(
       emptyState({
@@ -183,10 +186,18 @@ describe("buildStatementsPage", () => {
       }),
     );
 
-    expect(model.statements?.profit_and_loss.net_profit).toBe(14000);
-    expect(model.statements?.balance_sheet.assets).toBe(-1000);
+    expect(model.statements?.profit_and_loss.net_profit).toBe(15000);
+    expect(model.statements?.balance_sheet.assets).toBe(0);
     expect(model.statements?.balance_sheet.balanced).toBe(true);
-    expect(model.statements?.balance_sheet.difference).toBe(0);
+    expect(model.capitalAllowance).toBe(1000);
+    expect(model.capitalAllowanceSource).toBe("manual_override");
+    expect(
+      model.pack?.taxComputation.find((row) => row.label === "STATUTORY INCOME FROM BUSINESS")
+        ?.current,
+    ).toBe(14000);
+    expect(
+      model.pack?.complianceNotes.some((note) => note.includes("cannot be checked")),
+    ).toBe(true);
   });
 
   it("reports the balance sheet difference when the sheet does not balance", () => {
@@ -195,7 +206,6 @@ describe("buildStatementsPage", () => {
     const year = emptyTaxYear();
     year.has_business = true;
     year.form = "B";
-    year.capital_allowance = 1000;
 
     const model = buildStatementsPage(
       emptyState({
@@ -210,7 +220,7 @@ describe("buildStatementsPage", () => {
       }),
     );
 
-    expect(model.statements?.profit_and_loss.net_profit).toBe(14000);
+    expect(model.statements?.profit_and_loss.net_profit).toBe(15000);
     expect(model.statements?.balance_sheet.balanced).toBe(false);
     expect(model.statements?.balance_sheet.difference).toBe(500);
   });
@@ -228,7 +238,7 @@ describe("buildStatementsPage", () => {
     const year = emptyTaxYear();
     year.has_business = true;
     year.form = "B";
-    year.capital_allowance = 0;
+    year.capital_allowance_manual_override = 0;
 
     const model = buildStatementsPage(
       emptyState({
@@ -405,6 +415,97 @@ describe("buildStatementsPage", () => {
     expect(model.pack?.selfBilledExpenses[0]?.description).toBe(
       "Action camera for business shoots",
     );
+  });
+
+  it("builds a balanced pack for a car on hire purchase used 70% for business", () => {
+    const profile = emptyTaxProfile();
+    profile.full_name = "Amina";
+    const year = emptyTaxYear();
+    year.has_business = true;
+    year.form = "B";
+
+    const car: TaxAsset = {
+      id: "car",
+      name: "Honda City",
+      asset_class: "motor_vehicle",
+      acquired_on: "2026-03-01",
+      cost: 120000,
+      ownership: "own_name",
+      paid_from: "personal",
+      vehicle: { commercial_licensed: false, condition: "new", registration_no: "VKM1" },
+      financing: {
+        type: "hire_purchase",
+        deposit: 12000,
+        amount_financed: 108000,
+        total_interest: 9600,
+        instalments: 48,
+        first_instalment_on: "2026-04-01",
+        interest_method: "straight_line",
+        actual_interest_by_ya: [],
+      },
+      small_value_claim: false,
+      depreciation: { method: "straight_line", useful_life_years: 5 },
+      opening_position: null,
+      disposal: null,
+      notes: "",
+    };
+    const usage: UsageProfile = {
+      id: "car-use",
+      name: "Honda City",
+      kind: "vehicle",
+      asset_id: "car",
+      years: [
+        {
+          ya: 2026,
+          method: "declared",
+          business_pct: 70,
+          odometer_start: null,
+          odometer_end: null,
+          business_km: null,
+          basis_note: "Client visits",
+          vault_file_id: null,
+        },
+      ],
+    };
+    const instalments = Array.from({ length: 9 }, (_, index) => {
+      const item = line("hp_instalment", 2450, "Car instalment", `hp-${index}`);
+      item.date = `2026-${String(index + 4).padStart(2, "0")}-01`;
+      item.asset_id = "car";
+      return item;
+    });
+    const petrol = line("business_expense", 3000, "Petrol", "petrol");
+    petrol.expense_head = "motor_vehicle_expenses";
+    petrol.usage_profile_id = "car-use";
+
+    const model = buildStatementsPage(
+      emptyState({
+        profile,
+        years: [year],
+        books: [{ ...task4Books, opening_cash: 20000, opening_capital: 20000 }],
+        assets: [car],
+        usageProfiles: [usage],
+        ledger: [line("business_income", 50000, "Sales", "bi-1"), petrol, ...instalments],
+      }),
+    );
+
+    const pl = model.statements!.profit_and_loss;
+    expect(pl.business_expenses).toBe(2100);
+    expect(pl.hp_interest).toBe(1260);
+    expect(pl.depreciation).toBe(20000);
+    expect(model.statements!.capital_account.capital_introduced).toBe(12000);
+    expect(model.statements!.capital_account.private_use).toBe(900 + 540);
+    expect(model.statements!.balance_sheet.liabilities).toBe(87750);
+    expect(model.statements!.balance_sheet.balanced).toBe(true);
+    expect(model.pack!.trialBalance.balanced).toBe(true);
+    expect(model.capitalAllowanceSource).toBe("register");
+    expect(model.capitalAllowance).toBe(7525);
+    expect(
+      model.pack!.taxComputation.find((row) => row.label === "STATUTORY INCOME FROM BUSINESS")
+        ?.current,
+    ).toBe(50000 - 2100 - 1260 - 7525);
+    expect(model.pack!.hirePurchase.some((row) => row.label === "BALANCE CARRIED FORWARD" && row.current === 87750)).toBe(true);
+    expect(model.pack!.usage.some((row) => row.label === "PRIVATE SHARE TO DRAWINGS" && row.current === 900)).toBe(true);
+    expect(model.pack!.capitalAllowance.some((row) => row.label.startsWith("CLAIMABLE AT 70%"))).toBe(true);
   });
 
   it("keeps an accepted capital purchase out of P&L expenses", () => {

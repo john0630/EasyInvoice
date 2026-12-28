@@ -1,5 +1,17 @@
-import { isExpenseHead, type MaritalStatus, type TaxForm } from "@easy-invoice/tax";
+import {
+  isExpenseHead,
+  type MaritalStatus,
+  type NonDeductibleReason,
+  type TaxAsset,
+  type TaxForm,
+  type UsageProfile,
+} from "@easy-invoice/tax";
 import { BROWSER_KEYS } from "./localDataTypes";
+import {
+  NON_DEDUCTIBLE_REASONS,
+  normalizeAsset,
+  normalizeUsageProfile,
+} from "./taxAssetRecords";
 import { schedulePersist } from "./localDataSync";
 import { isSupabaseConfigured, supabase } from "./supabase";
 
@@ -48,7 +60,9 @@ export type TaxYearFile = {
   dividend_from_resident_companies: number;
   zakat_fitrah: number;
   approved_donations: number;
-  capital_allowance: number;
+  /** Capital allowance typed in before the asset register; used only while the register is empty. */
+  capital_allowance_manual_override: number;
+  unabsorbed_ca_brought_forward: number;
   zero_business_confirmed: boolean;
   breastfeeding_eligible: boolean;
   childcare_eligible: boolean;
@@ -69,6 +83,7 @@ export type TaxLedgerKind =
   | "zakat"
   | "pcb"
   | "capital_purchase"
+  | "hp_instalment"
   | "drawing";
 
 export type TaxTreatment = "taxable" | "exempt" | "relief" | "non_claimable";
@@ -91,6 +106,10 @@ export type TaxLedgerLine = {
   statement_description?: string;
   claimed?: boolean;
   claimed_at?: string | null;
+  usage_profile_id?: string | null;
+  business_pct_override?: number | null;
+  asset_id?: string | null;
+  non_deductible_reason?: NonDeductibleReason | null;
 };
 
 export type TaxVaultFile = {
@@ -124,6 +143,8 @@ export type TaxState = {
   ledger: TaxLedgerLine[];
   vault: TaxVaultFile[];
   books: TaxBooks[];
+  assets: TaxAsset[];
+  usageProfiles: UsageProfile[];
 };
 
 export type TaxStorageBackend = "local" | "cloud";
@@ -144,6 +165,8 @@ function emptyTaxState(): TaxState {
     ledger: [],
     vault: [],
     books: [],
+    assets: [],
+    usageProfiles: [],
   };
 }
 
@@ -254,7 +277,10 @@ function mapYear(row: Record<string, unknown>): TaxYearFile {
     dividend_from_resident_companies: asNumber(row.dividend_from_resident_companies),
     zakat_fitrah: asNumber(row.zakat_fitrah),
     approved_donations: asNumber(row.approved_donations),
-    capital_allowance: asNumber(row.capital_allowance),
+    capital_allowance_manual_override: asNumber(
+      row.capital_allowance_manual_override ?? row.capital_allowance,
+    ),
+    unabsorbed_ca_brought_forward: asNumber(row.unabsorbed_ca_brought_forward),
     zero_business_confirmed: Boolean(row.zero_business_confirmed),
     breastfeeding_eligible: Boolean(row.breastfeeding_eligible),
     childcare_eligible: Boolean(row.childcare_eligible),
@@ -294,6 +320,17 @@ function mapLedger(row: Record<string, unknown>): TaxLedgerLine {
       Boolean(row.claimed) && asString(row.claimed_at)
         ? asString(row.claimed_at)
         : null,
+    usage_profile_id: asString(row.usage_profile_id) || null,
+    business_pct_override:
+      asNullableNumber(row.business_pct_override) == null
+        ? null
+        : Math.min(Math.max(asNumber(row.business_pct_override), 0), 100),
+    asset_id: asString(row.asset_id) || null,
+    non_deductible_reason: NON_DEDUCTIBLE_REASONS.includes(
+      row.non_deductible_reason as NonDeductibleReason,
+    )
+      ? (row.non_deductible_reason as NonDeductibleReason)
+      : null,
   };
 }
 
@@ -369,7 +406,9 @@ async function writeCloudYear(year: TaxYearFile): Promise<void> {
       dividend_from_resident_companies: year.dividend_from_resident_companies,
       zakat_fitrah: year.zakat_fitrah,
       approved_donations: year.approved_donations,
-      capital_allowance: year.capital_allowance,
+      capital_allowance: year.capital_allowance_manual_override,
+      capital_allowance_manual_override: year.capital_allowance_manual_override,
+      unabsorbed_ca_brought_forward: year.unabsorbed_ca_brought_forward,
       zero_business_confirmed: year.zero_business_confirmed,
       breastfeeding_eligible: year.breastfeeding_eligible,
       childcare_eligible: year.childcare_eligible,
@@ -406,6 +445,10 @@ async function writeCloudLedgerLine(line: TaxLedgerLine): Promise<void> {
       statement_description: line.statement_description ?? "",
       claimed: Boolean(line.claimed),
       claimed_at: line.claimed ? line.claimed_at ?? null : null,
+      usage_profile_id: line.usage_profile_id ?? null,
+      business_pct_override: line.business_pct_override ?? null,
+      asset_id: line.asset_id ?? null,
+      non_deductible_reason: line.non_deductible_reason ?? null,
       created_by: createdBy,
     },
     { onConflict: "organization_id,id" },
@@ -464,6 +507,42 @@ async function writeCloudBooks(books: TaxBooks): Promise<void> {
   if (error) throw cloudWriteError(error);
 }
 
+async function writeCloudAsset(asset: TaxAsset): Promise<void> {
+  const orgId = taxOrganizationId;
+  if (!orgId) throw new Error("Tax organisation is not ready");
+  const createdBy = await currentUserId();
+  const { error } = await supabase.from("tax_assets").upsert(
+    { organization_id: orgId, ...asset, created_by: createdBy },
+    { onConflict: "organization_id,id" },
+  );
+  if (error) throw cloudWriteError(error);
+}
+
+async function writeCloudUsageProfile(profile: UsageProfile): Promise<void> {
+  const orgId = taxOrganizationId;
+  if (!orgId) throw new Error("Tax organisation is not ready");
+  const createdBy = await currentUserId();
+  const { error } = await supabase.from("tax_usage_profiles").upsert(
+    { organization_id: orgId, ...profile, created_by: createdBy },
+    { onConflict: "organization_id,id" },
+  );
+  if (error) throw cloudWriteError(error);
+}
+
+async function deleteCloudRow(
+  table: "tax_assets" | "tax_usage_profiles",
+  id: string,
+): Promise<void> {
+  const orgId = taxOrganizationId;
+  if (!orgId) throw new Error("Tax organisation is not ready");
+  const { error } = await supabase
+    .from(table)
+    .delete()
+    .eq("organization_id", orgId)
+    .eq("id", id);
+  if (error) throw cloudWriteError(error);
+}
+
 function writeCloudCache(next: TaxState): void {
   cloudCache = next;
   notifyTaxStateChanged();
@@ -477,7 +556,15 @@ export async function hydrateTaxCloudState(orgId: string): Promise<TaxState> {
     return loadTaxState();
   }
 
-  const [profileRes, yearsRes, ledgerRes, vaultRes, booksRes] = await Promise.all([
+  const [
+    profileRes,
+    yearsRes,
+    ledgerRes,
+    vaultRes,
+    booksRes,
+    assetsRes,
+    usageRes,
+  ] = await Promise.all([
     supabase
       .from("tax_profiles")
       .select("*")
@@ -493,6 +580,11 @@ export async function hydrateTaxCloudState(orgId: string): Promise<TaxState> {
       .select("*")
       .eq("organization_id", requestedOrgId),
     supabase.from("tax_books").select("*").eq("organization_id", requestedOrgId),
+    supabase.from("tax_assets").select("*").eq("organization_id", requestedOrgId),
+    supabase
+      .from("tax_usage_profiles")
+      .select("*")
+      .eq("organization_id", requestedOrgId),
   ]);
 
   if (generation !== hydrateGeneration || taxOrganizationId !== requestedOrgId) {
@@ -504,7 +596,9 @@ export async function hydrateTaxCloudState(orgId: string): Promise<TaxState> {
     yearsRes.error ??
     ledgerRes.error ??
     vaultRes.error ??
-    booksRes.error;
+    booksRes.error ??
+    assetsRes.error ??
+    usageRes.error;
   if (firstError) throw cloudWriteError(firstError);
 
   cloudCache = {
@@ -515,6 +609,10 @@ export async function hydrateTaxCloudState(orgId: string): Promise<TaxState> {
     ledger: ((ledgerRes.data ?? []) as Record<string, unknown>[]).map(mapLedger),
     vault: ((vaultRes.data ?? []) as Record<string, unknown>[]).map(mapVault),
     books: ((booksRes.data ?? []) as Record<string, unknown>[]).map(mapBooks),
+    assets: ((assetsRes.data ?? []) as Record<string, unknown>[]).map(normalizeAsset),
+    usageProfiles: ((usageRes.data ?? []) as Record<string, unknown>[]).map(
+      normalizeUsageProfile,
+    ),
   };
   notifyTaxStateChanged();
   return cloudCache;
@@ -528,6 +626,8 @@ export function loadTaxState(): TaxState {
       ledger: [...cloudCache.ledger],
       vault: [...cloudCache.vault],
       books: [...cloudCache.books],
+      assets: [...cloudCache.assets],
+      usageProfiles: [...cloudCache.usageProfiles],
     };
   }
 
@@ -537,11 +637,78 @@ export function loadTaxState(): TaxState {
       profileRaw && typeof profileRaw === "object"
         ? (profileRaw as TaxProfile)
         : null,
-    years: readArray<TaxYearFile>(BROWSER_KEYS.taxYears),
+    years: readArray<Record<string, unknown>>(BROWSER_KEYS.taxYears).map(mapYear),
     ledger: readArray<Record<string, unknown>>(BROWSER_KEYS.taxLedger).map(mapLedger),
     vault: readArray<Record<string, unknown>>(BROWSER_KEYS.taxVault).map(mapVault),
     books: readArray<TaxBooks>(BROWSER_KEYS.taxBooks),
+    assets: readArray<Record<string, unknown>>(BROWSER_KEYS.taxAssets).map(normalizeAsset),
+    usageProfiles: readArray<Record<string, unknown>>(BROWSER_KEYS.taxUsageProfiles).map(
+      normalizeUsageProfile,
+    ),
   };
+}
+
+function upsertById<T extends { id: string }>(items: T[], item: T): T[] {
+  const next = items.filter((existing) => existing.id !== item.id);
+  next.push(item);
+  return next;
+}
+
+export async function saveTaxAsset(asset: TaxAsset): Promise<void> {
+  const normalised = normalizeAsset(asset as unknown as Record<string, unknown>);
+  if (usingCloudTaxStorage()) {
+    await writeCloudAsset(normalised);
+    writeCloudCache({ ...cloudCache, assets: upsertById(cloudCache.assets, normalised) });
+    return;
+  }
+  const assets = readArray<Record<string, unknown>>(BROWSER_KEYS.taxAssets).map(normalizeAsset);
+  writeJson(BROWSER_KEYS.taxAssets, upsertById(assets, normalised));
+}
+
+export async function deleteTaxAsset(id: string): Promise<void> {
+  if (usingCloudTaxStorage()) {
+    await deleteCloudRow("tax_assets", id);
+    writeCloudCache({
+      ...cloudCache,
+      assets: cloudCache.assets.filter((item) => item.id !== id),
+    });
+    return;
+  }
+  const assets = readArray<Record<string, unknown>>(BROWSER_KEYS.taxAssets)
+    .map(normalizeAsset)
+    .filter((item) => item.id !== id);
+  writeJson(BROWSER_KEYS.taxAssets, assets);
+}
+
+export async function saveUsageProfile(profile: UsageProfile): Promise<void> {
+  const normalised = normalizeUsageProfile(profile as unknown as Record<string, unknown>);
+  if (usingCloudTaxStorage()) {
+    await writeCloudUsageProfile(normalised);
+    writeCloudCache({
+      ...cloudCache,
+      usageProfiles: upsertById(cloudCache.usageProfiles, normalised),
+    });
+    return;
+  }
+  const profiles = readArray<Record<string, unknown>>(BROWSER_KEYS.taxUsageProfiles).map(
+    normalizeUsageProfile,
+  );
+  writeJson(BROWSER_KEYS.taxUsageProfiles, upsertById(profiles, normalised));
+}
+
+export async function deleteUsageProfile(id: string): Promise<void> {
+  if (usingCloudTaxStorage()) {
+    await deleteCloudRow("tax_usage_profiles", id);
+    writeCloudCache({
+      ...cloudCache,
+      usageProfiles: cloudCache.usageProfiles.filter((item) => item.id !== id),
+    });
+    return;
+  }
+  const profiles = readArray<Record<string, unknown>>(BROWSER_KEYS.taxUsageProfiles)
+    .map(normalizeUsageProfile)
+    .filter((item) => item.id !== id);
+  writeJson(BROWSER_KEYS.taxUsageProfiles, profiles);
 }
 
 export async function saveTaxProfile(profile: TaxProfile): Promise<void> {

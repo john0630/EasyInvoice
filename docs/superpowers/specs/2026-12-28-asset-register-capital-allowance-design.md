@@ -79,7 +79,7 @@ Assets and usage profiles live at workspace level, not per YA, because capital a
 | `ownership` | `own_name`, `enterprise_name`, `spouse_or_family`, `sdn_bhd`. Only the first two can be saved. |
 | `paid_from` | `business` or `personal`. `personal` records the asset as capital introduced by the owner. For hire-purchase, applies to the deposit. |
 | `vehicle` | Required when `asset_class` is `motor_vehicle`: `commercial_licensed` (boolean), `condition` (`new`, `used`, `reconditioned`), `registration_no` |
-| `financing` | `{ type: "cash" }`, `{ type: "bank_loan", principal, annual_rate }`, or `{ type: "hire_purchase", deposit, amount_financed, total_interest, instalments, first_instalment_on, principal_per_instalment, interest_method, actual_interest_by_ya }`. `principal_per_instalment` is optional (from the agreement); default `amount_financed / instalments` to 2 decimals, with the last instalment taking the remainder. `interest_method` is `straight_line` or `actual`. `actual_interest_by_ya` is a list of `{ ya, interest }` from the finance company statement, required when `interest_method` is `actual`. |
+| `financing` | `{ type: "cash" }`, or `{ type: "hire_purchase" \| "bank_loan", deposit, amount_financed, total_interest, instalments, first_instalment_on, interest_method, actual_interest_by_ya }`. `deposit + amount_financed` must equal `cost`. `interest_method` is `straight_line` or `actual`. `actual_interest_by_ya` is a list of `{ ya, interest }` from the finance company statement, required when `interest_method` is `actual`. Both financed types share these terms so repayments can be split into principal and interest. |
 | `small_value_claim` | Boolean. Allowed only when `cost` ≤ RM2,000 and financing is not hire-purchase. |
 | `depreciation` | `{ method: "straight_line", useful_life_years }`. Defaults: motor vehicle 5, ICT 3, plant and machinery 5, heavy machinery 5, office equipment 5, furniture 10, other 5. Residual value 0. |
 | `opening_position` | Optional, for assets acquired before the first YA in EasyInvoice: `first_ya`, `qualifying_cost_to_date`, `allowances_claimed_to_date`, `residual_expenditure`, `accumulated_depreciation`, `hp_principal_outstanding` |
@@ -108,7 +108,7 @@ Assets and usage profiles live at workspace level, not per YA, because capital a
 | `asset_id` | Optional. Required on `hp_instalment` lines; optional on `capital_purchase` lines (unlinked lines block the pack). |
 | `non_deductible_reason` | Optional: `fine`, `private`, `capital`. The amount stays in the books and is added back in the tax computation. |
 
-New ledger `kind`: `hp_instalment`. The engine splits it into principal and interest.
+New ledger `kind`: `hp_instalment` ("Financing instalment", used for hire-purchase and bank loans). Each line is one instalment. The engine splits it into principal and interest.
 
 ### YA file additions
 
@@ -149,8 +149,10 @@ A later YA adds a table; no code change.
 
 ### `qualifyingCost(asset, ya)`
 
-- Cash or bank loan: full `cost` in the YA of `acquired_on`
-- Hire-purchase: `deposit` in the YA of `acquired_on`, plus the principal portion of instalments **actually paid** in each YA (Public Ruling 5/2014 paragraph 10.1.2). Paid instalments are the YA's `hp_instalment` ledger lines for the asset. Principal per paid instalment: `straight_line` uses `principal_per_instalment`; `actual` uses the YA's instalment total less `actual_interest_by_ya`. When no instalments are recorded, the schedule is shown as expected but not claimed, and a missed-claim warning asks the user to record them.
+- Cash: full `cost` in the YA of `acquired_on`
+- Hire-purchase: `deposit` in the YA of `acquired_on`, plus the principal portion of instalments **actually paid** in each YA (Public Ruling 5/2014 paragraph 10.1.2). Paid instalments are the YA's `hp_instalment` ledger lines for the asset. `straight_line`: principal = line amount − `total_interest / instalments`. `actual`: principal = the YA's instalment total − `actual_interest_by_ya`. Cumulative principal is limited to `amount_financed`. When no instalments are recorded, the schedule is shown as expected but not claimed, and a missed-claim warning asks the user to record them.
+- Bank loan: full `cost` in the YA of `acquired_on`; instalments only reduce the liability and produce interest
+- Opening position: cost already in `qualifying_cost_to_date` is not counted again
 - Capped non-commercial vehicle: each YA's amount × `cap / cost`
 
 ### `capitalAllowanceForYear(asset, ya)`
@@ -182,7 +184,11 @@ Returns `{ principal_paid, interest, opening_liability, closing_liability, due_w
 
 Totals for statements and computation: additions at cost, disposals, depreciation, disposal gains and losses, claimable capital allowance, balancing allowances and charges, closing cost and accumulated depreciation by class, hire-purchase liability split, hire-purchase interest (business share), and capital introduced.
 
-Small value claims are summed across assets in `acquired_on` order. Qualifying cost beyond RM20,000 reverts to normal rates for the assets that cross the cap; the register marks them.
+Small value claims are summed across assets in `acquired_on` order. An asset whose cost would take the YA total above RM20,000 reverts to normal rates as a whole; later smaller assets that still fit keep the claim. The register marks reverted assets.
+
+### Business share resolution for assets
+
+The asset's linked usage profile gives `business_pct` for the YA. With no entry for the YA, the latest earlier entry applies and the share is flagged "not confirmed for this YA". An asset with no linked profile is 100% business.
 
 ### `computeTax` change
 
@@ -414,7 +420,7 @@ One migration:
 
 ### `packages/tax`
 
-- Public Ruling 6/2015 Example 4: commercial vehicle on hire-purchase, qualifying cost RM110,300, deposit RM15,000, `principal_per_instalment` RM1,985 over 48 instalments (last RM2,005), instalments recorded as ledger lines; IA, AA, and residual for each YA match the ruling
+- Public Ruling 6/2015 Example 4: commercial vehicle on hire-purchase, qualifying cost RM110,300, deposit RM15,000, total interest RM9,600 over 48 instalments (RM2,185 each, last RM2,205), instalments recorded as ledger lines; IA, AA, and residual for each YA match the ruling
 - Hire-purchase YA with no recorded instalments claims only the deposit and raises the missed-claim warning
 - ACCA example: RM140,000 new non-commercial car. Cash purchase capped at RM100,000 (IA RM20,000). Hire-purchase principal scaled by 100,000 / 140,000. Disposal for RM20,000 gives a disposal value of RM14,286 and the stated balancing charge.
 - Public Ruling 4/2026 small value example; RM20,000 cap overflow to normal rates; balancing charge on disposal limited to allowances made

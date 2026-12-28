@@ -18,6 +18,8 @@ function emptyState(overrides: Partial<TaxState> = {}): TaxState {
     ledger: [],
     vault: [],
     books: [],
+    assets: [],
+    usageProfiles: [],
     ...overrides,
   };
 }

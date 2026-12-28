@@ -7,5 +7,6 @@ export * from "./computation";
 export * from "./statements";
 export * from "./fieldMap";
 export * from "./readiness";
+export * from "./assets";
 
 

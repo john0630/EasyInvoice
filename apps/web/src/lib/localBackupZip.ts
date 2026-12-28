@@ -40,6 +40,8 @@ const JSON_TO_SNAPSHOT: Record<
   "tax-ledger.json": "taxLedger",
   "tax-vault.json": "taxVault",
   "tax-books.json": "taxBooks",
+  "tax-assets.json": "taxAssets",
+  "tax-usage-profiles.json": "taxUsageProfiles",
   "meta.json": "meta",
 };
 
@@ -65,6 +67,8 @@ export function snapshotToBackupJson(
     "tax-ledger.json": jsonBytes(normalized.taxLedger),
     "tax-vault.json": jsonBytes(normalized.taxVault),
     "tax-books.json": jsonBytes(normalized.taxBooks),
+    "tax-assets.json": jsonBytes(normalized.taxAssets),
+    "tax-usage-profiles.json": jsonBytes(normalized.taxUsageProfiles),
     "meta.json": jsonBytes(normalized.meta),
   };
 }

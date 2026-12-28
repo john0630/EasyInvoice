@@ -1,7 +1,6 @@
 import {
   YA2026_DONATION_LIMIT_RATE,
   YA2026_RELIEF_CAPS,
-  buildStatements,
   computeReliefs,
   computeTax,
   packReadiness,
@@ -23,6 +22,7 @@ import {
   wizardReliefSpendFromLedger,
   yaReadyForComputation,
 } from "./taxProfileDefaults";
+import { buildBusinessYear, type BusinessYear } from "./taxBusinessYear";
 import type {
   TaxState,
   TaxYearFile,
@@ -212,6 +212,7 @@ export type YaTaxContext = {
   reliefs: ReliefResult | null;
   computation: TaxComputationResult | null;
   statements: StatementResult | null;
+  businessYear: BusinessYear;
   unusedReliefRoom: number;
   donationExcess: number;
   readiness: PackReadinessResult;
@@ -221,17 +222,18 @@ export function buildYaTaxContext(state: TaxState): YaTaxContext {
   const year = yearForDashboard(state);
   const form = year.form;
   const employmentIncome = year.ea_gross ?? 0;
-  const ledgerBusinessIncome = sumLedger(
-    state,
-    (line) => line.kind === "business_income",
-  );
   const otherIncome = year.other_income;
-  const ledgerBusinessExpenses = sumLedger(
-    state,
-    (line) => line.kind === "business_expense",
-  );
-  const businessIncome = form === "B" ? ledgerBusinessIncome : 0;
-  const businessExpenses = form === "B" ? ledgerBusinessExpenses : 0;
+  const books = state.books.find((item) => item.ya === DEFAULT_YA);
+  const businessYear = buildBusinessYear({
+    ledger: state.ledger,
+    assets: state.assets,
+    usageProfiles: state.usageProfiles,
+    books,
+    year,
+    ya: DEFAULT_YA,
+  });
+  const businessIncome = form === "B" ? businessYear.totals.business_income : 0;
+  const businessExpenses = form === "B" ? businessYear.computation.business_expenses : 0;
   const personalSpending = sumLedger(
     state,
     (line) =>
@@ -277,9 +279,7 @@ export function buildYaTaxContext(state: TaxState): YaTaxContext {
             has_other_income: year.has_other_income,
           },
           employment_income: year.ea_gross ?? 0,
-          business_income: businessIncome,
-          business_expenses: businessExpenses,
-          capital_allowance: form === "B" ? year.capital_allowance : 0,
+          ...businessYear.computation,
           other_income: year.other_income,
           dividend_from_resident_companies:
             year.dividend_from_resident_companies,
@@ -290,27 +290,7 @@ export function buildYaTaxContext(state: TaxState): YaTaxContext {
         })
       : null;
 
-  const books = state.books.find((item) => item.ya === DEFAULT_YA);
-  const statements =
-    form === "B"
-      ? buildStatements({
-          opening_cash: books?.opening_cash ?? 0,
-          opening_receivables: books?.opening_receivables ?? 0,
-          opening_payables: books?.opening_payables ?? 0,
-          opening_assets: books?.opening_assets ?? 0,
-          opening_capital: books?.opening_capital ?? 0,
-          closing_receivables: books?.closing_receivables ?? 0,
-          closing_payables: books?.closing_payables ?? 0,
-          business_income: businessIncome,
-          business_expenses: businessExpenses,
-          capital_allowance: year.capital_allowance,
-          capital_purchases: sumLedger(
-            state,
-            (line) => line.kind === "capital_purchase",
-          ),
-          drawings: sumLedger(state, (line) => line.kind === "drawing"),
-        })
-      : null;
+  const statements = form === "B" ? businessYear.statements : null;
 
   const unusedReliefRoom = reliefs
     ? Object.entries(reliefs.claimed).reduce((sum, [key, claimed]) => {
@@ -380,6 +360,7 @@ export function buildYaTaxContext(state: TaxState): YaTaxContext {
     reliefs,
     computation,
     statements,
+    businessYear,
     unusedReliefRoom,
     donationExcess,
     readiness,
@@ -445,7 +426,7 @@ export function buildDashboard(state: TaxState): DashboardModel {
     computation?.aggregate_income ??
     employmentIncome +
       (form === "B"
-        ? businessIncome - businessExpenses - year.capital_allowance
+        ? businessIncome - businessExpenses - context.businessYear.capitalAllowance
         : 0) +
       otherIncome;
 

@@ -113,7 +113,7 @@ export function StatementTable({
           return (
             <tr key={`${row.label}-${index}`}>
               <td
-                className={`py-0.5 ${row.indent ? "pl-6" : ""} ${
+                className={`py-0.5 ${row.indent === 1 ? "pl-6" : row.indent ? "pl-12" : ""} ${
                   row.kind === "item" ? "" : "font-semibold"
                 }`}
               >

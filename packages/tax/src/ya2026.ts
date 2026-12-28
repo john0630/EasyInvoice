@@ -52,3 +52,71 @@ export const YA2026_DIVIDEND_TAX_RATE = 0.02;
 export const YA2026_DONATION_LIMIT_RATE = 0.1;
 export const YA2026_REBATE = 400;
 export const YA2026_REBATE_CHARGEABLE_LIMIT = 35000;
+
+/** Public Ruling 5/2019 para 7.2.1: travel, petrol, and toll allowance for official duties. */
+export const YA2026_EMPLOYEE_TRAVEL_ALLOWANCE_EXEMPTION = 6000;
+
+export type CapitalAllowanceRate = { ia: number; aa: number };
+
+export type CapitalAllowanceTable = {
+  rates: Record<
+    | "motor_vehicle"
+    | "heavy_machinery"
+    | "plant_machinery"
+    | "office_equipment"
+    | "furniture"
+    | "ict"
+    | "other",
+    CapitalAllowanceRate
+  >;
+  vehicle_cap_new_low_cost: number;
+  vehicle_new_low_cost_limit: number;
+  vehicle_cap_other: number;
+  small_value_asset_limit: number;
+  small_value_annual_cap: number;
+  default_useful_life_years: Record<
+    | "motor_vehicle"
+    | "heavy_machinery"
+    | "plant_machinery"
+    | "office_equipment"
+    | "furniture"
+    | "ict"
+    | "other",
+    number
+  >;
+  /** Company-only incentives; not applied to individuals. */
+  company_only: {
+    accelerated_local_machinery_ict: CapitalAllowanceRate & { individuals: false };
+    e_invoicing_ict: CapitalAllowanceRate & { individuals: false };
+  };
+};
+
+export const YA2026_CAPITAL_ALLOWANCE: CapitalAllowanceTable = {
+  rates: {
+    motor_vehicle: { ia: 0.2, aa: 0.2 },
+    heavy_machinery: { ia: 0.2, aa: 0.2 },
+    plant_machinery: { ia: 0.2, aa: 0.14 },
+    office_equipment: { ia: 0.2, aa: 0.1 },
+    furniture: { ia: 0.2, aa: 0.1 },
+    ict: { ia: 0.4, aa: 0.2 },
+    other: { ia: 0.2, aa: 0.1 },
+  },
+  vehicle_cap_new_low_cost: 100000,
+  vehicle_new_low_cost_limit: 150000,
+  vehicle_cap_other: 50000,
+  small_value_asset_limit: 2000,
+  small_value_annual_cap: 20000,
+  default_useful_life_years: {
+    motor_vehicle: 5,
+    heavy_machinery: 5,
+    plant_machinery: 5,
+    office_equipment: 5,
+    furniture: 10,
+    ict: 3,
+    other: 5,
+  },
+  company_only: {
+    accelerated_local_machinery_ict: { ia: 0.2, aa: 0.4, individuals: false },
+    e_invoicing_ict: { ia: 0.2, aa: 0.4, individuals: false },
+  },
+};

@@ -28,6 +28,23 @@ export function otherBooksAmountFromLedger(
     .reduce((sum, line) => sum + line.amount, 0);
 }
 
+/** The ledger with the wizard's unsaved capital-purchase and drawing amounts in place of the saved ones. */
+export function ledgerWithWizardBooks(
+  ledger: TaxLedgerLine[],
+  ya: number,
+  amounts: Record<WizardBooksKind, number>,
+): TaxLedgerLine[] {
+  const kinds: WizardBooksKind[] = ["capital_purchase", "drawing"];
+  const ids = new Set(kinds.map((kind) => wizardBooksLineId(ya, kind)));
+  const next = ledger.filter((line) => !ids.has(line.id));
+  for (const kind of kinds) {
+    if (amounts[kind] <= 0) continue;
+    const existing = ledger.find((line) => line.id === wizardBooksLineId(ya, kind));
+    next.push(buildWizardBooksLine({ ya, kind, amount: amounts[kind], existing }));
+  }
+  return next;
+}
+
 export function suggestedOpeningCapital(books: TaxBooks): number {
   return Math.max(
     0,

@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import {
-  buildStatements,
   computeReliefs,
   computeTax,
   packReadiness,
@@ -41,8 +40,10 @@ import {
   yaHasIncomeSource,
   yaReadyForComputation,
 } from "@/lib/taxProfileDefaults";
+import { buildBusinessYear } from "@/lib/taxBusinessYear";
 import {
   buildWizardBooksLine,
+  ledgerWithWizardBooks,
   otherBooksAmountFromLedger,
   suggestedOpeningCapital,
   wizardBooksAmountFromLedger,
@@ -161,12 +162,19 @@ export function TaxWizardPage() {
   const state = loadTaxState();
   const currentGuide = WIZARD_STEPS[step - 1];
 
-  const businessIncome = state.ledger
-    .filter((line) => line.ya === DEFAULT_YA && line.kind === "business_income")
-    .reduce((sum, line) => sum + line.amount, 0);
-  const businessExpenses = state.ledger
-    .filter((line) => line.ya === DEFAULT_YA && line.kind === "business_expense")
-    .reduce((sum, line) => sum + line.amount, 0);
+  const businessYear = buildBusinessYear({
+    ledger: ledgerWithWizardBooks(state.ledger, DEFAULT_YA, {
+      capital_purchase: draft.capitalPurchases,
+      drawing: draft.drawings,
+    }),
+    assets: state.assets,
+    usageProfiles: state.usageProfiles,
+    books: draft.books,
+    year,
+    ya: DEFAULT_YA,
+  });
+  const businessIncome = businessYear.totals.business_income;
+  const businessExpenses = businessYear.computation.business_expenses;
   const otherCapitalPurchases = otherBooksAmountFromLedger(
     state.ledger,
     DEFAULT_YA,
@@ -177,8 +185,6 @@ export function TaxWizardPage() {
     DEFAULT_YA,
     "drawing",
   );
-  const capitalPurchases = otherCapitalPurchases + draft.capitalPurchases;
-  const drawings = otherDrawings + draft.drawings;
   const businessIncomeLines = state.ledger.filter(
     (line) => line.ya === DEFAULT_YA && line.kind === "business_income",
   ).length;
@@ -226,9 +232,7 @@ export function TaxWizardPage() {
           has_other_income: year.has_other_income,
         },
         employment_income: year.ea_gross ?? 0,
-        business_income: year.form === "B" ? businessIncome : 0,
-        business_expenses: year.form === "B" ? businessExpenses : 0,
-        capital_allowance: year.form === "B" ? year.capital_allowance : 0,
+        ...businessYear.computation,
         other_income: year.other_income,
         dividend_from_resident_companies: year.dividend_from_resident_companies,
         donations: year.approved_donations,
@@ -242,23 +246,7 @@ export function TaxWizardPage() {
       })
     : null;
 
-  const statements =
-    year.form === "B"
-      ? buildStatements({
-          opening_cash: draft.books.opening_cash,
-          opening_receivables: draft.books.opening_receivables,
-          opening_payables: draft.books.opening_payables,
-          opening_assets: draft.books.opening_assets,
-          opening_capital: draft.books.opening_capital,
-          closing_receivables: draft.books.closing_receivables,
-          closing_payables: draft.books.closing_payables,
-          business_income: businessIncome,
-          business_expenses: businessExpenses,
-          capital_allowance: year.capital_allowance,
-          capital_purchases: capitalPurchases,
-          drawings,
-        })
-      : null;
+  const statements = year.form === "B" ? businessYear.statements : null;
 
   const unusedReliefRoom = Object.values(reliefs.remaining).reduce(
     (sum, amount) => sum + amount,
@@ -943,7 +931,8 @@ export function TaxWizardPage() {
                   <TaxBusinessBooksGuide
                     firstYear={firstYearBusiness}
                     books={draft.books}
-                    capitalAllowance={draft.year.capital_allowance}
+                    businessYear={businessYear}
+                    manualCapitalAllowance={draft.year.capital_allowance_manual_override ?? 0}
                     wizardCapitalPurchases={draft.capitalPurchases}
                     wizardDrawings={draft.drawings}
                     otherCapitalPurchases={otherCapitalPurchases}
@@ -955,8 +944,8 @@ export function TaxWizardPage() {
                     zeroBusinessConfirmed={draft.year.zero_business_confirmed}
                     onFirstYear={setFirstYearBusiness}
                     onBooks={setBooks}
-                    onCapitalAllowance={(value) =>
-                      setYear({ capital_allowance: value })
+                    onManualCapitalAllowance={(value) =>
+                      setYear({ capital_allowance_manual_override: value })
                     }
                     onWizardCapitalPurchases={(value) =>
                       setDraft((current) => ({

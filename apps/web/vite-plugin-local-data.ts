@@ -33,6 +33,8 @@ const FILES = {
   taxLedger: "tax-ledger.json",
   taxVault: "tax-vault.json",
   taxBooks: "tax-books.json",
+  taxAssets: "tax-assets.json",
+  taxUsageProfiles: "tax-usage-profiles.json",
   meta: "meta.json",
 } as const;
 
@@ -92,6 +94,10 @@ function loadSnapshot():
   if (!taxVault.ok) return taxVault;
   const taxBooks = readJsonFile(FILES.taxBooks);
   if (!taxBooks.ok) return taxBooks;
+  const taxAssets = readJsonFile(FILES.taxAssets);
+  if (!taxAssets.ok) return taxAssets;
+  const taxUsageProfiles = readJsonFile(FILES.taxUsageProfiles);
+  if (!taxUsageProfiles.ok) return taxUsageProfiles;
   const meta = readJsonFile(FILES.meta);
   if (!meta.ok) return meta;
 
@@ -121,6 +127,10 @@ function loadSnapshot():
     taxLedger: Array.isArray(taxLedger.value) ? taxLedger.value : [],
     taxVault: Array.isArray(taxVault.value) ? taxVault.value : [],
     taxBooks: Array.isArray(taxBooks.value) ? taxBooks.value : [],
+    taxAssets: Array.isArray(taxAssets.value) ? taxAssets.value : [],
+    taxUsageProfiles: Array.isArray(taxUsageProfiles.value)
+      ? taxUsageProfiles.value
+      : [],
     activeBusinessId:
       typeof metaValue.activeBusinessId === "string"
         ? metaValue.activeBusinessId
@@ -156,6 +166,8 @@ function saveSnapshot(snapshot: LocalDataSnapshot) {
   atomicWriteJson(FILES.taxLedger, normalized.taxLedger);
   atomicWriteJson(FILES.taxVault, normalized.taxVault);
   atomicWriteJson(FILES.taxBooks, normalized.taxBooks);
+  atomicWriteJson(FILES.taxAssets, normalized.taxAssets);
+  atomicWriteJson(FILES.taxUsageProfiles, normalized.taxUsageProfiles);
   atomicWriteJson(FILES.meta, normalized.meta);
   return normalized;
 }

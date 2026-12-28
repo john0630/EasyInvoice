@@ -97,6 +97,7 @@ const KIND_LABELS_LEDGER: Record<TaxLedgerKind, string> = {
   pcb: "PCB",
   capital_purchase: "Capital purchase",
   drawing: "Drawing",
+  hp_instalment: "Financing instalment",
 };
 
 const EMPTY_FORM: ManualLedgerInput = {

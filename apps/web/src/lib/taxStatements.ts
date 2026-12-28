@@ -1,11 +1,18 @@
 import {
-  buildStatements,
+  assetYearSummary,
   expenseHeadLabel,
+  profileUsage,
+  qualifyingRatio,
   resolveTaxForm,
+  splitLine,
+  usageYearPct,
   type StatementResult,
   type TaxComputationResult,
   type TaxForm,
+  type UsageProfile,
 } from "@easy-invoice/tax";
+import { ASSET_CLASS_STATEMENT_LABELS, profileKindLabel } from "./taxAssetLabels";
+import type { BusinessYear, CapitalAllowanceSource } from "./taxBusinessYear";
 import { buildYaTaxContext, reliefLabel } from "./taxDashboard";
 import { DEFAULT_YA, emptyTaxYear } from "./taxProfileDefaults";
 import type { TaxBooks, TaxLedgerLine, TaxState, TaxYearFile } from "./taxStorage";
@@ -83,6 +90,8 @@ export type StatementPack = {
   taxComputation: StatementLine[];
   capitalAllowance: StatementLine[];
   fixedAssets: StatementLine[];
+  hirePurchase: StatementLine[];
+  usage: StatementLine[];
   selfBilledExpenses: SelfBilledExpenseScheduleRow[];
   complianceNotes: string[];
 };
@@ -98,10 +107,12 @@ export type StatementsPageModel = {
   incomeCategories: ExpenseCategoryRow[];
   pack: StatementPack | null;
   capitalAllowance: number;
+  capitalAllowanceSource: CapitalAllowanceSource;
   drawings: number;
   capitalPurchases: number;
   books: TaxBooks | null;
   computation: TaxComputationResult | null;
+  businessYear: BusinessYear | null;
   employmentIncome: number;
   otherIncome: number;
 };
@@ -128,6 +139,10 @@ export function formatStatementAmount(
     maximumFractionDigits: 2,
   });
   return amount < 0 ? `(${formatted})` : formatted;
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
 }
 
 function yearForStatements(state: TaxState): TaxYearFile {
@@ -221,15 +236,17 @@ export function expenseHeadCategory(line: TaxLedgerLine): string {
   return expenseHeadLabel(line.expense_head);
 }
 
+/** Business share of each expense head; the private share goes to drawings. */
 export function expenseCategoriesFromLedger(
   ledger: TaxState["ledger"],
-  _invoices: StatementSelfBilledSource[] = [],
+  profiles: UsageProfile[] = [],
 ): ExpenseCategoryRow[] {
   const totals = new Map<string, number>();
   for (const line of ledger) {
     if (line.ya !== DEFAULT_YA || line.kind !== "business_expense") continue;
     const category = expenseHeadCategory(line);
-    totals.set(category, (totals.get(category) ?? 0) + line.amount);
+    const amount = splitLine(line, profiles).business_amount;
+    totals.set(category, round2((totals.get(category) ?? 0) + amount));
   }
   return [...totals.entries()]
     .map(([category, amount]) => ({ category, amount }))
@@ -278,6 +295,36 @@ export function statementComplianceNotes(
   return notes;
 }
 
+function businessYearNotes(businessYear: BusinessYear): string[] {
+  const notes: string[] = [];
+  const unlinked = businessYear.totals.unlinked_capital_purchases;
+  if (unlinked > 0) {
+    notes.push(
+      `Capital purchases of ${formatStatementAmount(unlinked)} are not in the asset register. They are shown at cost with no depreciation and no capital allowance. Add them to the asset register to claim capital allowance.`,
+    );
+  }
+  if (businessYear.capitalAllowanceSource === "manual_override") {
+    notes.push(
+      `Capital allowance of ${formatStatementAmount(businessYear.capitalAllowance)} is a figure typed in without an asset register, so it cannot be checked. Add the assets to the register to calculate it.`,
+    );
+  }
+  if (businessYear.openingAssetsMismatch) {
+    notes.push(
+      `Opening fixed assets in the books (${formatStatementAmount(businessYear.openingAssetsMismatch.books)}) differ from the asset register (${formatStatementAmount(businessYear.openingAssetsMismatch.register)}). The register figure is used.`,
+    );
+  }
+  if (businessYear.totals.unconfirmed_share_lines > 0) {
+    notes.push(
+      `${businessYear.totals.unconfirmed_share_lines} mixed-use expense line(s) have no confirmed business share for this year. They are claimed in full until a usage profile is set.`,
+    );
+  }
+  const names = new Map(businessYear.assets.rows.map((row) => [row.asset.id, row.asset.name]));
+  for (const warning of businessYear.assets.warnings) {
+    notes.push(`${names.get(warning.asset_id) ?? "Asset"}: ${warning.message}`);
+  }
+  return notes;
+}
+
 export function incomeCategoriesFromLedger(
   ledger: TaxState["ledger"],
 ): ExpenseCategoryRow[] {
@@ -300,23 +347,32 @@ function monthPrefix(ya: number): string {
   return `${ya}-12`;
 }
 
+function inMonth(item: TaxLedgerLine): boolean {
+  return item.ya === DEFAULT_YA && item.date.startsWith(monthPrefix(DEFAULT_YA));
+}
+
 function sumMonth(
   ledger: TaxLedgerLine[],
   kind: TaxLedgerLine["kind"],
   description?: string,
+  profiles: UsageProfile[] = [],
 ): number {
-  const prefix = monthPrefix(DEFAULT_YA);
-  return ledger
-    .filter((item) => {
-      if (item.ya !== DEFAULT_YA || item.kind !== kind) return false;
-      if (!item.date.startsWith(prefix)) return false;
-      if (description == null) return true;
-      if (kind === "business_expense") {
-        return expenseHeadCategory(item) === description;
-      }
-      return (item.description.trim() || "") === description;
-    })
-    .reduce((sum, item) => sum + item.amount, 0);
+  return round2(
+    ledger
+      .filter((item) => {
+        if (item.kind !== kind || !inMonth(item)) return false;
+        if (description == null) return true;
+        if (kind === "business_expense") {
+          return expenseHeadCategory(item) === description;
+        }
+        return (item.description.trim() || "") === description;
+      })
+      .reduce(
+        (sum, item) =>
+          sum + (kind === "business_expense" ? splitLine(item, profiles).business_amount : item.amount),
+        0,
+      ),
+  );
 }
 
 function pushTb(
@@ -346,51 +402,79 @@ function pushTb(
   });
 }
 
+function pushSigned(
+  rows: TrialBalanceRow[],
+  code: string,
+  description: string,
+  debitBalance: number,
+) {
+  pushTb(
+    rows,
+    code,
+    description,
+    debitBalance > 0 ? debitBalance : 0,
+    debitBalance < 0 ? Math.abs(debitBalance) : 0,
+  );
+}
+
+function fixedAssetTotals(businessYear: BusinessYear) {
+  const cost = businessYear.assets.by_class.reduce((sum, row) => sum + row.closing_cost, 0);
+  const accumulated = businessYear.assets.by_class.reduce(
+    (sum, row) => sum + row.closing_accumulated,
+    0,
+  );
+  return {
+    cost: round2(cost + businessYear.unregisteredFixedAssets),
+    accumulated: round2(accumulated),
+  };
+}
+
 export function buildTrialBalance(input: {
   books: TaxBooks;
   statements: StatementResult;
+  businessYear: BusinessYear;
   incomeCategories: ExpenseCategoryRow[];
   expenseCategories: ExpenseCategoryRow[];
-  drawings: number;
-  capitalAllowance: number;
   ledger: TaxLedgerLine[];
+  profiles: UsageProfile[];
 }): TrialBalance {
   const rows: TrialBalanceRow[] = [];
-  const cash = input.statements.balance_sheet.cash;
-  const assets = input.statements.balance_sheet.assets;
+  const { statements, businessYear } = input;
+  const cash = statements.balance_sheet.cash;
+  const assets = businessYear.assets;
+  const fixed = fixedAssetTotals(businessYear);
 
   pushTb(rows, "1000/000", "CAPITAL", 0, input.books.opening_capital);
-  if (input.drawings > 0) {
-    pushTb(
-      rows,
-      "1050/000",
-      "DRAWINGS",
-      input.drawings,
-      0,
-      sumMonth(input.ledger, "drawing"),
-      0,
-    );
-  }
-  if (assets > 0) {
-    pushTb(rows, "2000/000", "FIXED ASSETS", assets, 0);
-  } else if (assets < 0) {
-    pushTb(rows, "2000/000", "FIXED ASSETS", 0, Math.abs(assets));
-  }
-  if (input.statements.balance_sheet.receivables !== 0) {
-    const rec = input.statements.balance_sheet.receivables;
-    pushTb(
-      rows,
-      "3000/000",
-      "TRADE DEBTORS",
-      rec > 0 ? rec : 0,
-      rec < 0 ? Math.abs(rec) : 0,
-    );
-  }
-  const mtdCash =
-    sumMonth(input.ledger, "business_income") -
-    sumMonth(input.ledger, "business_expense") -
-    sumMonth(input.ledger, "capital_purchase") -
-    sumMonth(input.ledger, "drawing");
+  pushTb(rows, "1010/000", "CAPITAL INTRODUCED", 0, statements.capital_account.capital_introduced);
+  pushTb(
+    rows,
+    "1050/000",
+    "DRAWINGS",
+    statements.capital_account.drawings,
+    0,
+    sumMonth(input.ledger, "drawing"),
+    0,
+  );
+  pushSigned(rows, "2000/000", "FIXED ASSETS AT COST", fixed.cost);
+  pushTb(rows, "2050/000", "ACCUMULATED DEPRECIATION", 0, fixed.accumulated);
+  pushSigned(rows, "3000/000", "TRADE DEBTORS", statements.balance_sheet.receivables);
+
+  const mtdCash = round2(
+    input.ledger
+      .filter(inMonth)
+      .reduce((sum, item) => {
+        if (item.kind === "business_income") return sum + item.amount;
+        if (
+          item.kind === "business_expense" ||
+          item.kind === "drawing" ||
+          item.kind === "hp_instalment" ||
+          (item.kind === "capital_purchase" && !item.asset_id)
+        ) {
+          return sum - item.amount;
+        }
+        return sum;
+      }, 0),
+  );
   const mtdCashDebit = mtdCash > 0 ? mtdCash : 0;
   const mtdCashCredit = mtdCash < 0 ? Math.abs(mtdCash) : 0;
   if (cash > 0) {
@@ -408,16 +492,8 @@ export function buildTrialBalance(input: {
   } else if (mtdCash !== 0) {
     pushTb(rows, "3010/000", "CASH AT BANK", 0, 0, mtdCashDebit, mtdCashCredit);
   }
-  if (input.statements.balance_sheet.payables !== 0) {
-    const pay = input.statements.balance_sheet.payables;
-    pushTb(
-      rows,
-      "4000/000",
-      "TRADE CREDITORS",
-      pay < 0 ? Math.abs(pay) : 0,
-      pay > 0 ? pay : 0,
-    );
-  }
+  pushSigned(rows, "4000/000", "TRADE CREDITORS", -statements.balance_sheet.payables);
+  pushTb(rows, "4100/000", "HIRE PURCHASE CREDITORS", 0, assets.hp_closing_liability);
 
   const sales = input.incomeCategories.reduce((sum, row) => sum + row.amount, 0);
   if (sales !== 0) {
@@ -431,6 +507,7 @@ export function buildTrialBalance(input: {
       sumMonth(input.ledger, "business_income"),
     );
   }
+  pushTb(rows, "5100/000", "GAIN ON DISPOSAL OF FIXED ASSETS", 0, assets.disposal_gains);
 
   input.expenseCategories.forEach((row, index) => {
     const code = `6000/${String(index + 1).padStart(3, "0")}`;
@@ -440,24 +517,18 @@ export function buildTrialBalance(input: {
       row.category.toUpperCase(),
       row.amount,
       0,
-      sumMonth(input.ledger, "business_expense", row.category),
+      sumMonth(input.ledger, "business_expense", row.category, input.profiles),
       0,
     );
   });
-  if (input.capitalAllowance !== 0) {
-    pushTb(
-      rows,
-      "9000/000",
-      "CAPITAL ALLOWANCE",
-      input.capitalAllowance > 0 ? input.capitalAllowance : 0,
-      input.capitalAllowance < 0 ? Math.abs(input.capitalAllowance) : 0,
-    );
-  }
+  pushTb(rows, "6800/000", "HIRE PURCHASE INTEREST", assets.hp_interest_business, 0);
+  pushTb(rows, "6900/000", "DEPRECIATION", assets.depreciation, 0);
+  pushTb(rows, "6950/000", "LOSS ON DISPOSAL OF FIXED ASSETS", assets.disposal_losses, 0);
 
-  const ytdDebit = rows.reduce((sum, row) => sum + row.ytdDebit, 0);
-  const ytdCredit = rows.reduce((sum, row) => sum + row.ytdCredit, 0);
-  const mtdDebit = rows.reduce((sum, row) => sum + row.mtdDebit, 0);
-  const mtdCredit = rows.reduce((sum, row) => sum + row.mtdCredit, 0);
+  const ytdDebit = round2(rows.reduce((sum, row) => sum + row.ytdDebit, 0));
+  const ytdCredit = round2(rows.reduce((sum, row) => sum + row.ytdCredit, 0));
+  const mtdDebit = round2(rows.reduce((sum, row) => sum + row.mtdDebit, 0));
+  const mtdCredit = round2(rows.reduce((sum, row) => sum + row.mtdCredit, 0));
 
   return {
     rows,
@@ -473,10 +544,9 @@ function buildProfitAndLoss(input: {
   incomeCategories: ExpenseCategoryRow[];
   expenseCategories: ExpenseCategoryRow[];
   statements: StatementResult;
-  capitalAllowance: number;
-  drawings: number;
-  openingCapital: number;
 }): StatementLine[] {
+  const pl = input.statements.profit_and_loss;
+  const capital = input.statements.capital_account;
   const lines: StatementLine[] = [line("SALES", null, "section")];
   if (input.incomeCategories.length === 0) {
     lines.push(line("SALES", 0, "item", null, 1));
@@ -485,146 +555,187 @@ function buildProfitAndLoss(input: {
       lines.push(line(row.category.toUpperCase(), row.amount, "item", null, 1));
     }
   }
-  lines.push(
-    line("TOTAL SALES", input.statements.profit_and_loss.business_income, "subtotal"),
-  );
+  lines.push(line("TOTAL SALES", pl.business_income, "subtotal"));
+  if (pl.disposal_gains !== 0) {
+    lines.push(line("OTHER INCOME", null, "section"));
+    lines.push(line("GAIN ON DISPOSAL OF FIXED ASSETS", pl.disposal_gains, "item", null, 1));
+  }
   lines.push(line("EXPENSES", null, "section"));
-  if (input.expenseCategories.length === 0) {
+  if (input.expenseCategories.length === 0 && pl.business_expenses === 0) {
     lines.push(line("ALLOWABLE EXPENSES", 0, "item", null, 1));
   } else {
     for (const row of input.expenseCategories) {
       lines.push(line(row.category.toUpperCase(), row.amount, "item", null, 1));
     }
   }
-  if (input.capitalAllowance !== 0) {
+  if (pl.hp_interest !== 0) {
+    lines.push(line("HIRE PURCHASE INTEREST", pl.hp_interest, "item", null, 1));
+  }
+  if (pl.depreciation !== 0) {
+    lines.push(line("DEPRECIATION", pl.depreciation, "item", null, 1));
+  }
+  if (pl.disposal_losses !== 0) {
+    lines.push(line("LOSS ON DISPOSAL OF FIXED ASSETS", pl.disposal_losses, "item", null, 1));
+  }
+  const totalCharges = round2(
+    pl.business_expenses + pl.hp_interest + pl.depreciation + pl.disposal_losses,
+  );
+  lines.push(line("TOTAL EXPENSES", totalCharges, "subtotal"));
+  lines.push(line("NET PROFIT/(LOSS)", pl.net_profit, "total"));
+  lines.push(line("CAPITAL BROUGHT FORWARD", capital.opening_capital, "item"));
+  if (capital.capital_introduced !== 0) {
+    lines.push(line("CAPITAL INTRODUCED", capital.capital_introduced, "item"));
+  }
+  lines.push(line("NET PROFIT/(LOSS)", pl.net_profit, "item"));
+  if (capital.drawings !== 0) {
+    lines.push(line("DRAWINGS", -capital.drawings, "item"));
+  }
+  lines.push(line("CAPITAL CARRIED FORWARD", capital.closing_capital, "grand"));
+  if (capital.private_use !== 0) {
     lines.push(
-      line("CAPITAL ALLOWANCE", input.capitalAllowance, "item", null, 1),
+      line(
+        `The private share of mixed-use costs (${formatStatementAmount(capital.private_use)}) is treated as drawings, not as a business expense.`,
+        null,
+        "note",
+      ),
     );
   }
-  const totalCharges =
-    input.statements.profit_and_loss.business_expenses + input.capitalAllowance;
-  lines.push(line("TOTAL EXPENSES", totalCharges, "subtotal"));
-  lines.push(
-    line(
-      "NET PROFIT/(LOSS)",
-      input.statements.profit_and_loss.net_profit,
-      "total",
-    ),
-  );
-  lines.push(line("CAPITAL BROUGHT FORWARD", input.openingCapital, "item"));
-  lines.push(
-    line("NET PROFIT/(LOSS)", input.statements.profit_and_loss.net_profit, "item"),
-  );
-  if (input.drawings !== 0) {
-    lines.push(line("DRAWINGS", -input.drawings, "item"));
-  }
-  lines.push(
-    line(
-      "CAPITAL CARRIED FORWARD",
-      input.statements.capital_account.closing_capital,
-      "grand",
-    ),
-  );
   return lines;
 }
 
+function openingHpSplit(state: TaxState, businessYear: BusinessYear) {
+  const opening = businessYear.assets.hp_opening_liability;
+  if (opening === 0) return { within: 0, after: 0 };
+  const prior = assetYearSummary(state.assets, state.usageProfiles, state.ledger, DEFAULT_YA - 1);
+  if (Math.abs(prior.hp_closing_liability - opening) < 0.005) {
+    return { within: prior.hp_due_within_12_months, after: prior.hp_due_after_12_months };
+  }
+  return { within: 0, after: opening };
+}
+
 function buildBalanceSheet(input: {
+  state: TaxState;
   books: TaxBooks;
   statements: StatementResult;
+  businessYear: BusinessYear;
 }): StatementLine[] {
-  const cash = input.statements.balance_sheet.cash;
+  const { statements, businessYear } = input;
+  const assets = businessYear.assets;
+  const cash = statements.balance_sheet.cash;
   const openingCash = input.books.opening_cash;
-  const currentAssets =
-    Math.max(cash, 0) + input.statements.balance_sheet.receivables;
+  const openingFixed = businessYear.statementInput.opening_fixed_assets;
+  const openingHp = openingHpSplit(input.state, businessYear);
+
+  const currentAssets = Math.max(cash, 0) + statements.balance_sheet.receivables;
   const openingCurrentAssets =
     Math.max(openingCash, 0) + input.books.opening_receivables;
   const currentLiabilities =
-    input.statements.balance_sheet.payables + Math.max(-cash, 0);
+    statements.balance_sheet.payables + Math.max(-cash, 0) + assets.hp_due_within_12_months;
   const openingCurrentLiabilities =
-    input.books.opening_payables + Math.max(-openingCash, 0);
-  const netCurrent = currentAssets - currentLiabilities;
-  const openingNetCurrent = openingCurrentAssets - openingCurrentLiabilities;
-  const netAssets = input.statements.balance_sheet.assets + netCurrent;
-  const openingNetAssets = input.books.opening_assets + openingNetCurrent;
+    input.books.opening_payables + Math.max(-openingCash, 0) + openingHp.within;
+  const netCurrent = round2(currentAssets - currentLiabilities);
+  const openingNetCurrent = round2(openingCurrentAssets - openingCurrentLiabilities);
+  const netAssets = round2(
+    statements.balance_sheet.assets + netCurrent - assets.hp_due_after_12_months,
+  );
+  const openingNetAssets = round2(openingFixed + openingNetCurrent - openingHp.after);
 
-  const lines: StatementLine[] = [
-    line("FIXED ASSETS", null, "section"),
-    line(
-      "FIXED ASSETS",
-      input.statements.balance_sheet.assets,
-      "item",
-      input.books.opening_assets,
-      1,
-    ),
-    line(
-      "TOTAL FIXED ASSETS",
-      input.statements.balance_sheet.assets,
-      "subtotal",
-      input.books.opening_assets,
-    ),
+  const lines: StatementLine[] = [line("FIXED ASSETS (NET BOOK VALUE)", null, "section")];
+  for (const row of assets.by_class) {
+    lines.push(
+      line(
+        ASSET_CLASS_STATEMENT_LABELS[row.asset_class],
+        row.closing_nbv,
+        "item",
+        row.opening_nbv,
+        1,
+      ),
+    );
+  }
+  const legacyOpening = round2(openingFixed - assets.opening_nbv);
+  if (businessYear.unregisteredFixedAssets !== 0 || legacyOpening !== 0) {
+    lines.push(
+      line(
+        assets.by_class.length > 0 ? "OTHER FIXED ASSETS (NOT IN REGISTER)" : "FIXED ASSETS",
+        businessYear.unregisteredFixedAssets,
+        "item",
+        legacyOpening,
+        1,
+      ),
+    );
+  }
+  if (assets.by_class.length === 0 && businessYear.unregisteredFixedAssets === 0 && legacyOpening === 0) {
+    lines.push(line("FIXED ASSETS", 0, "item", 0, 1));
+  }
+  lines.push(
+    line("TOTAL FIXED ASSETS", statements.balance_sheet.assets, "subtotal", openingFixed),
     line("CURRENT ASSETS", null, "section"),
     line(
       "TRADE DEBTORS",
-      input.statements.balance_sheet.receivables,
+      statements.balance_sheet.receivables,
       "item",
       input.books.opening_receivables,
       1,
     ),
-  ];
+  );
   if (cash >= 0 || openingCash >= 0) {
-    lines.push(
-      line(
-        "CASH AT BANK",
-        Math.max(cash, 0),
-        "item",
-        Math.max(openingCash, 0),
-        1,
-      ),
-    );
+    lines.push(line("CASH AT BANK", Math.max(cash, 0), "item", Math.max(openingCash, 0), 1));
   }
   lines.push(
     line("TOTAL CURRENT ASSETS", currentAssets, "subtotal", openingCurrentAssets),
     line("CURRENT LIABILITIES", null, "section"),
     line(
       "TRADE CREDITORS",
-      input.statements.balance_sheet.payables,
+      statements.balance_sheet.payables,
       "item",
       input.books.opening_payables,
       1,
     ),
   );
   if (cash < 0 || openingCash < 0) {
+    lines.push(line("BANK OVERDRAFT", Math.max(-cash, 0), "item", Math.max(-openingCash, 0), 1));
+  }
+  if (assets.hp_due_within_12_months !== 0 || openingHp.within !== 0) {
     lines.push(
       line(
-        "BANK OVERDRAFT",
-        Math.max(-cash, 0),
+        "HIRE PURCHASE CREDITORS (DUE WITHIN 12 MONTHS)",
+        assets.hp_due_within_12_months,
         "item",
-        Math.max(-openingCash, 0),
+        openingHp.within,
         1,
       ),
     );
   }
   lines.push(
-    line(
-      "TOTAL CURRENT LIABILITIES",
-      currentLiabilities,
-      "subtotal",
-      openingCurrentLiabilities,
-    ),
+    line("TOTAL CURRENT LIABILITIES", currentLiabilities, "subtotal", openingCurrentLiabilities),
     line("NET CURRENT ASSETS", netCurrent, "total", openingNetCurrent),
+  );
+  if (assets.hp_due_after_12_months !== 0 || openingHp.after !== 0) {
+    lines.push(
+      line("NON-CURRENT LIABILITIES", null, "section"),
+      line(
+        "HIRE PURCHASE CREDITORS (DUE AFTER 12 MONTHS)",
+        -assets.hp_due_after_12_months,
+        "item",
+        -openingHp.after,
+        1,
+      ),
+    );
+  }
+  lines.push(
     line("NET ASSETS", netAssets, "grand", openingNetAssets),
     line("FINANCED BY", null, "section"),
     line("CAPITAL", null, "section"),
     line(
       "CAPITAL ACCOUNT",
-      input.statements.capital_account.closing_capital,
+      statements.capital_account.closing_capital,
       "item",
       input.books.opening_capital,
       1,
     ),
     line(
       "TOTAL CAPITAL",
-      input.statements.capital_account.closing_capital,
+      statements.capital_account.closing_capital,
       "grand",
       input.books.opening_capital,
     ),
@@ -633,53 +744,102 @@ function buildBalanceSheet(input: {
 }
 
 function buildCapitalAccount(statements: StatementResult): StatementLine[] {
-  return [
-    line("OPENING CAPITAL", statements.capital_account.opening_capital, "item"),
-    line("NET PROFIT/(LOSS)", statements.capital_account.net_profit, "item"),
-    line("DRAWINGS", -statements.capital_account.drawings, "item"),
-    line("CLOSING CAPITAL", statements.capital_account.closing_capital, "grand"),
-  ];
+  const capital = statements.capital_account;
+  const lines = [line("OPENING CAPITAL", capital.opening_capital, "item")];
+  if (capital.capital_introduced !== 0) {
+    lines.push(line("CAPITAL INTRODUCED", capital.capital_introduced, "item"));
+  }
+  lines.push(line("NET PROFIT/(LOSS)", capital.net_profit, "item"));
+  if (capital.private_use !== 0) {
+    lines.push(line("LESS: DRAWINGS", null, "section"));
+    lines.push(line("CASH DRAWINGS", -capital.cash_drawings, "item", null, 1));
+    lines.push(line("PRIVATE SHARE OF BUSINESS COSTS", -capital.private_use, "item", null, 1));
+    lines.push(line("TOTAL DRAWINGS", -capital.drawings, "subtotal"));
+  } else {
+    lines.push(line("DRAWINGS", -capital.drawings, "item"));
+  }
+  lines.push(line("CLOSING CAPITAL", capital.closing_capital, "grand"));
+  return lines;
 }
 
 function buildTaxComputation(input: {
   statements: StatementResult;
-  capitalAllowance: number;
+  businessYear: BusinessYear;
   computation: TaxComputationResult | null;
   employmentIncome: number;
   otherIncome: number;
 }): StatementLine[] {
-  const accounts = input.statements.profit_and_loss.net_profit;
+  const pl = input.statements.profit_and_loss;
+  const figures = input.businessYear.computation;
   const lines: StatementLine[] = [
-    line("NET PROFIT/(LOSS) AS PER ACCOUNTS", accounts, "item"),
+    line("NET PROFIT/(LOSS) AS PER ACCOUNTS", pl.net_profit, "item"),
   ];
-  if (input.capitalAllowance !== 0) {
+  const addBacks: [string, number][] = [
+    ["DEPRECIATION", pl.depreciation],
+    ["LOSS ON DISPOSAL OF FIXED ASSETS", pl.disposal_losses],
+    ["NON-DEDUCTIBLE EXPENSES", figures.non_deductible],
+  ];
+  const visibleAddBacks = addBacks.filter(([, amount]) => amount !== 0);
+  if (visibleAddBacks.length > 0) {
+    lines.push(line("ADD: EXPENSES NOT ALLOWED FOR TAX", null, "section"));
+    for (const [label, amount] of visibleAddBacks) {
+      lines.push(line(label, amount, "item", null, 1));
+    }
+  }
+  if (pl.disposal_gains !== 0) {
+    lines.push(line("LESS: INCOME NOT TAXABLE", null, "section"));
+    lines.push(line("GAIN ON DISPOSAL OF FIXED ASSETS", -pl.disposal_gains, "item", null, 1));
+  }
+  const adjustedBeforeBalancing = round2(
+    pl.net_profit + pl.depreciation + pl.disposal_losses + figures.non_deductible - pl.disposal_gains,
+  );
+  if (figures.balancing_charge !== 0) {
+    lines.push(line("ADD: BALANCING CHARGE", figures.balancing_charge, "item", null, 1));
+  }
+  if (figures.balancing_allowance !== 0) {
+    lines.push(line("LESS: BALANCING ALLOWANCE", -figures.balancing_allowance, "item", null, 1));
+  }
+  const adjusted =
+    input.computation?.adjusted_income ??
+    round2(adjustedBeforeBalancing + figures.balancing_charge - figures.balancing_allowance);
+  lines.push(line("ADJUSTED INCOME/(LOSS)", adjusted, "total"));
+
+  const caAvailable =
+    input.computation?.ca_available ??
+    round2(figures.capital_allowance + figures.unabsorbed_ca_brought_forward);
+  const caUsed = input.computation?.ca_used ?? Math.min(caAvailable, Math.max(adjusted, 0));
+  const caCarried =
+    input.computation?.unabsorbed_ca_carried_forward ?? round2(caAvailable - caUsed);
+  if (caAvailable !== 0) {
+    lines.push(line("CAPITAL ALLOWANCE", null, "section"));
+    if (figures.unabsorbed_ca_brought_forward !== 0) {
+      lines.push(
+        line("UNABSORBED BROUGHT FORWARD", figures.unabsorbed_ca_brought_forward, "item", null, 1),
+      );
+    }
+    lines.push(line("FOR THE YEAR (SCHEDULE CA)", figures.capital_allowance, "item", null, 1));
+    lines.push(line("LESS: ABSORBED THIS YEAR", -caUsed, "subtotal", null, 1));
+  }
+  const statutory = input.computation?.business_profit ?? round2(Math.max(adjusted, 0) - caUsed);
+  lines.push(line("STATUTORY INCOME FROM BUSINESS", statutory, "total"));
+  if (caCarried > 0) {
     lines.push(
       line(
-        "ADD: CAPITAL ALLOWANCE DEDUCTED IN ACCOUNTS",
-        input.capitalAllowance,
-        "item",
+        `Unabsorbed capital allowance of ${formatStatementAmount(caCarried)} is carried forward to YA ${DEFAULT_YA + 1}. Capital allowance cannot create a loss.`,
         null,
-        1,
+        "note",
       ),
-    );
-    lines.push(
-      line(
-        "ADJUSTED BUSINESS PROFIT/(LOSS)",
-        accounts + input.capitalAllowance,
-        "total",
-      ),
-    );
-    lines.push(
-      line("LESS: CAPITAL ALLOWANCE", -input.capitalAllowance, "item", null, 1),
     );
   }
-  lines.push(
-    line(
-      "STATUTORY INCOME/(LOSS) FROM BUSINESS",
-      accounts,
-      "total",
-    ),
-  );
+  if (adjusted < 0) {
+    lines.push(
+      line(
+        `The adjusted business loss of ${formatStatementAmount(-adjusted)} is set off against other income this year; any balance is carried forward.`,
+        null,
+        "note",
+      ),
+    );
+  }
 
   if (!input.computation) {
     lines.push(
@@ -750,33 +910,223 @@ function buildTaxComputation(input: {
   return lines;
 }
 
-function buildCapitalAllowance(input: {
-  capitalAllowance: number;
-  capitalPurchases: number;
-}): StatementLine[] {
-  return [
-    line("QUALIFYING CAPITAL EXPENDITURE", input.capitalPurchases, "item"),
-    line("CAPITAL ALLOWANCE CLAIMED", input.capitalAllowance, "total"),
+function pctLabel(pct: number): string {
+  return `${Number.isInteger(pct) ? pct : pct.toFixed(2)}%`;
+}
+
+function buildCapitalAllowance(businessYear: BusinessYear): StatementLine[] {
+  const rows = businessYear.assets.rows.filter((row) => row.capital_allowance);
+  if (rows.length === 0) {
+    const lines = [line("CAPITAL ALLOWANCE CLAIMED", businessYear.capitalAllowance, "total")];
+    lines.push(
+      line(
+        businessYear.capitalAllowanceSource === "manual_override"
+          ? "This figure was typed in without an asset register and cannot be checked. Add the assets to the register for a full Schedule CA."
+          : "No assets are in the register for this year. Add business assets to the register to claim capital allowance.",
+        null,
+        "note",
+      ),
+    );
+    return lines;
+  }
+  const lines: StatementLine[] = [];
+  for (const row of rows) {
+    const ca = row.capital_allowance!;
+    const asset = row.asset;
+    lines.push(
+      line(
+        `${asset.name.toUpperCase()} (${ASSET_CLASS_STATEMENT_LABELS[asset.asset_class]}, ACQUIRED ${asset.acquired_on})`,
+        null,
+        "section",
+      ),
+    );
+    lines.push(line("COST", asset.cost, "item", null, 1));
+    const ratio = qualifyingRatio(asset);
+    if (ratio < 1) {
+      lines.push(
+        line(
+          `QUALIFYING COST (CAPPED AT ${formatStatementAmount(round2(asset.cost * ratio))})`,
+          round2(asset.cost * ratio),
+          "item",
+          null,
+          1,
+        ),
+      );
+    }
+    lines.push(line("RESIDUAL EXPENDITURE BROUGHT FORWARD", ca.residual_brought_forward, "item", null, 1));
+    if (ca.qualifying_cost_this_year !== 0) {
+      lines.push(line("QUALIFYING EXPENDITURE THIS YEAR", ca.qualifying_cost_this_year, "item", null, 1));
+    }
+    if (ca.small_value !== 0) {
+      lines.push(line("SMALL VALUE ASSET ALLOWANCE (100%)", -ca.small_value, "item", null, 1));
+    }
+    if (ca.ia !== 0) lines.push(line("INITIAL ALLOWANCE", -ca.ia, "item", null, 1));
+    if (ca.aa !== 0) lines.push(line("ANNUAL ALLOWANCE", -ca.aa, "item", null, 1));
+    if (ca.disposal_value !== 0) {
+      lines.push(line("DISPOSAL VALUE", -ca.disposal_value, "item", null, 1));
+    }
+    if (ca.balancing_allowance !== 0) {
+      lines.push(line("BALANCING ALLOWANCE", ca.balancing_allowance, "item", null, 1));
+    }
+    if (ca.balancing_charge !== 0) {
+      lines.push(line("BALANCING CHARGE", ca.balancing_charge, "item", null, 1));
+    }
+    lines.push(line("RESIDUAL EXPENDITURE CARRIED FORWARD", ca.residual_carried_forward, "subtotal", null, 1));
+    lines.push(
+      line(
+        `CLAIMABLE AT ${pctLabel(ca.business_pct)} BUSINESS USE${ca.business_pct_confirmed ? "" : " (NOT CONFIRMED FOR THIS YEAR)"}`,
+        ca.claimable,
+        "total",
+        null,
+        1,
+      ),
+    );
+  }
+  lines.push(
+    line("TOTAL CAPITAL ALLOWANCE FOR THE YEAR", businessYear.assets.capital_allowance_claimable, "grand"),
+  );
+  if (businessYear.totals.unlinked_capital_purchases > 0) {
+    lines.push(
+      line(
+        `Capital purchases of ${formatStatementAmount(businessYear.totals.unlinked_capital_purchases)} are not in the register and earn no capital allowance yet.`,
+        null,
+        "note",
+      ),
+    );
+  }
+  return lines;
+}
+
+function buildFixedAssets(businessYear: BusinessYear): StatementLine[] {
+  const lines: StatementLine[] = [];
+  for (const row of businessYear.assets.by_class) {
+    lines.push(line(ASSET_CLASS_STATEMENT_LABELS[row.asset_class], null, "section"));
+    lines.push(line("COST BROUGHT FORWARD", row.opening_cost, "item", null, 1));
+    if (row.additions !== 0) lines.push(line("ADDITIONS", row.additions, "item", null, 1));
+    if (row.disposals_cost !== 0) lines.push(line("DISPOSALS", -row.disposals_cost, "item", null, 1));
+    lines.push(line("COST CARRIED FORWARD", row.closing_cost, "subtotal", null, 1));
+    lines.push(line("ACCUMULATED DEPRECIATION BROUGHT FORWARD", -row.opening_accumulated, "item", null, 1));
+    lines.push(line("CHARGE FOR THE YEAR", -row.charge, "item", null, 1));
+    if (row.disposal_accumulated !== 0) {
+      lines.push(line("ON DISPOSALS", row.disposal_accumulated, "item", null, 1));
+    }
+    lines.push(line("ACCUMULATED DEPRECIATION CARRIED FORWARD", -row.closing_accumulated, "subtotal", null, 1));
+    for (const assetRow of businessYear.assets.rows) {
+      if (assetRow.asset.asset_class !== row.asset_class || !assetRow.depreciation) continue;
+      lines.push(
+        line(
+          `${assetRow.asset.name.toUpperCase()} (${assetRow.asset.acquired_on}, ${assetRow.asset.depreciation.useful_life_years} YEARS)`,
+          assetRow.depreciation.closing_nbv,
+          "item",
+          null,
+          2,
+        ),
+      );
+    }
+    lines.push(line("NET BOOK VALUE", row.closing_nbv, "total", null, 1));
+  }
+  if (businessYear.unregisteredFixedAssets !== 0) {
+    lines.push(line("OTHER FIXED ASSETS (NOT IN REGISTER)", null, "section"));
+    lines.push(line("AT COST, NOT DEPRECIATED", businessYear.unregisteredFixedAssets, "total", null, 1));
+  }
+  lines.push(
+    line("TOTAL NET BOOK VALUE CARRIED FORWARD", businessYear.statementInput.closing_fixed_assets, "grand"),
+  );
+  lines.push(
     line(
-      "Capital allowance is the amount entered for this year of assessment. A full Schedule CA needs an asset-level register.",
+      "Depreciation is straight-line by month in the accounts. It is added back in the tax computation and replaced by capital allowance.",
       null,
       "note",
     ),
-  ];
+  );
+  return lines;
 }
 
-function buildFixedAssets(input: {
-  books: TaxBooks;
-  capitalPurchases: number;
-  capitalAllowance: number;
-  closingAssets: number;
-}): StatementLine[] {
-  return [
-    line("BALANCE BROUGHT FORWARD", input.books.opening_assets, "item"),
-    line("ADDITIONS", input.capitalPurchases, "item"),
-    line("CAPITAL ALLOWANCE", -input.capitalAllowance, "item"),
-    line("NET BOOK VALUE CARRIED FORWARD", input.closingAssets, "grand"),
-  ];
+function buildHirePurchase(businessYear: BusinessYear): StatementLine[] {
+  const lines: StatementLine[] = [];
+  for (const row of businessYear.assets.rows) {
+    const hp = row.hire_purchase;
+    if (!hp) continue;
+    lines.push(line(row.asset.name.toUpperCase(), null, "section"));
+    lines.push(line("BALANCE BROUGHT FORWARD", hp.opening_liability, "item", null, 1));
+    if (hp.drawn !== 0) lines.push(line("AMOUNT FINANCED", hp.drawn, "item", null, 1));
+    lines.push(line("PRINCIPAL REPAID", -hp.principal_paid, "item", null, 1));
+    lines.push(line("BALANCE CARRIED FORWARD", hp.closing_liability, "subtotal", null, 1));
+    lines.push(line("DUE WITHIN 12 MONTHS", hp.due_within_12_months, "item", null, 2));
+    lines.push(line("DUE AFTER 12 MONTHS", hp.due_after_12_months, "item", null, 2));
+    lines.push(line("INSTALMENTS PAID", hp.instalments_paid_total, "item", null, 1));
+    lines.push(
+      line(
+        `INTEREST (${pctLabel(row.business_pct)} BUSINESS)`,
+        round2((hp.interest * row.business_pct) / 100),
+        "item",
+        null,
+        1,
+      ),
+    );
+    if (hp.mismatch) {
+      lines.push(
+        line(
+          `${hp.instalments_recorded} of ${hp.instalments_expected} expected instalment(s) are recorded for this year.`,
+          null,
+          "note",
+        ),
+      );
+    }
+  }
+  if (lines.length > 0) {
+    lines.push(
+      line("TOTAL HIRE PURCHASE CREDITORS", businessYear.assets.hp_closing_liability, "grand"),
+    );
+  }
+  return lines;
+}
+
+function buildUsage(state: TaxState, ledger: TaxLedgerLine[]): StatementLine[] {
+  const lines: StatementLine[] = [];
+  for (const profile of state.usageProfiles) {
+    const usage = profileUsage(profile, DEFAULT_YA);
+    const entry = profile.years.find((item) => item.ya === DEFAULT_YA);
+    let gross = 0;
+    let business = 0;
+    for (const item of ledger) {
+      if (item.ya !== DEFAULT_YA || item.kind !== "business_expense") continue;
+      const split = splitLine(item, state.usageProfiles);
+      if (split.profile_id !== profile.id) continue;
+      gross += item.amount;
+      business += split.business_amount;
+    }
+    const asset = profile.asset_id
+      ? state.assets.find((item) => item.id === profile.asset_id)
+      : undefined;
+    if (gross === 0 && !asset && !entry) continue;
+    lines.push(
+      line(
+        `${profile.name.toUpperCase()} (${profileKindLabel(profile.kind).toUpperCase()})`,
+        null,
+        "section",
+      ),
+    );
+    let basis = usage.confirmed
+      ? `Business use ${pctLabel(usage.pct)}`
+      : `Business use ${pctLabel(usage.pct)} — not confirmed for YA ${DEFAULT_YA}`;
+    if (entry?.method === "odometer" && entry.odometer_end != null && entry.odometer_start != null) {
+      basis += ` from odometer log: ${entry.business_km ?? 0} business km of ${entry.odometer_end - entry.odometer_start} km driven (${pctLabel(usageYearPct(entry))})`;
+    } else if (entry) {
+      basis += " as declared";
+    }
+    if (entry?.basis_note) basis += `. ${entry.basis_note}`;
+    lines.push(line(`${basis}.`, null, "note"));
+    if (gross !== 0) {
+      lines.push(line("COSTS LINKED TO THIS PROFILE", round2(gross), "item", null, 1));
+      lines.push(line("BUSINESS SHARE CLAIMED", round2(business), "item", null, 1));
+      lines.push(line("PRIVATE SHARE TO DRAWINGS", round2(gross - business), "subtotal", null, 1));
+    }
+    if (asset) {
+      lines.push(line(`Also applied to capital allowance and hire purchase interest for ${asset.name}.`, null, "note"));
+    }
+  }
+  return lines;
 }
 
 export function buildStatementPack(
@@ -810,10 +1160,12 @@ export function buildStatementsPage(
       incomeCategories: [],
       pack: null,
       capitalAllowance: 0,
+      capitalAllowanceSource: "none",
       drawings: 0,
       capitalPurchases: 0,
       books: null,
       computation: context.computation,
+      businessYear: null,
       employmentIncome: context.employmentIncome,
       otherIncome: context.otherIncome,
     };
@@ -822,33 +1174,9 @@ export function buildStatementsPage(
   const books = state.books.find((item) => item.ya === DEFAULT_YA) ?? {
     ...EMPTY_BOOKS,
   };
-  const businessIncome = sumLedger(
-    state,
-    (line) => line.kind === "business_income",
-  );
-  const businessExpenses = sumLedger(
-    state,
-    (line) => line.kind === "business_expense",
-  );
-  const drawings = sumLedger(state, (line) => line.kind === "drawing");
-  const capitalPurchases = sumLedger(
-    state,
-    (line) => line.kind === "capital_purchase",
-  );
-  const statements = buildStatements({
-    opening_cash: books.opening_cash,
-    opening_receivables: books.opening_receivables,
-    opening_payables: books.opening_payables,
-    opening_assets: books.opening_assets,
-    opening_capital: books.opening_capital,
-    closing_receivables: books.closing_receivables,
-    closing_payables: books.closing_payables,
-    business_income: businessIncome,
-    business_expenses: businessExpenses,
-    capital_allowance: year.capital_allowance,
-    capital_purchases: capitalPurchases,
-    drawings,
-  });
+  const businessYear = context.businessYear;
+  const statements = businessYear.statements;
+  const capitalPurchases = sumLedger(state, (item) => item.kind === "capital_purchase");
 
   const model: StatementsPageModel = {
     form,
@@ -857,30 +1185,32 @@ export function buildStatementsPage(
     taxpayerName,
     tin,
     statements,
-    expenseCategories: expenseCategoriesFromLedger(state.ledger, invoices),
+    expenseCategories: expenseCategoriesFromLedger(state.ledger, state.usageProfiles),
     incomeCategories: incomeCategoriesFromLedger(state.ledger),
     pack: null,
-    capitalAllowance: year.capital_allowance,
-    drawings,
+    capitalAllowance: businessYear.capitalAllowance,
+    capitalAllowanceSource: businessYear.capitalAllowanceSource,
+    drawings: statements.capital_account.drawings,
     capitalPurchases,
     books,
     computation: context.computation,
+    businessYear,
     employmentIncome: context.employmentIncome,
     otherIncome: context.otherIncome,
   };
   const selfBilledExpenses = selfBilledExpenseSchedule(state.ledger, invoices);
-  const complianceNotes = statementComplianceNotes(selfBilledExpenses);
+  const complianceNotes = [
+    ...statementComplianceNotes(selfBilledExpenses),
+    ...businessYearNotes(businessYear),
+  ];
   const profitAndLoss = buildProfitAndLoss({
     incomeCategories: model.incomeCategories,
     expenseCategories: model.expenseCategories,
     statements,
-    capitalAllowance: year.capital_allowance,
-    drawings,
-    openingCapital: books.opening_capital,
   });
   const taxComputation = buildTaxComputation({
     statements,
-    capitalAllowance: year.capital_allowance,
+    businessYear,
     computation: context.computation,
     employmentIncome: context.employmentIncome,
     otherIncome: context.otherIncome,
@@ -898,28 +1228,22 @@ export function buildStatementsPage(
     periodEnd: `31/12/${DEFAULT_YA}`,
     comparativePeriodEnd: `31/12/${DEFAULT_YA - 1}`,
     profitAndLoss,
-    balanceSheet: buildBalanceSheet({ books, statements }),
+    balanceSheet: buildBalanceSheet({ state, books, statements, businessYear }),
     capitalAccount: buildCapitalAccount(statements),
     trialBalance: buildTrialBalance({
       books,
       statements,
+      businessYear,
       incomeCategories: model.incomeCategories,
       expenseCategories: model.expenseCategories,
-      drawings,
-      capitalAllowance: year.capital_allowance,
       ledger: statementLedger,
+      profiles: state.usageProfiles,
     }),
     taxComputation,
-    capitalAllowance: buildCapitalAllowance({
-      capitalAllowance: year.capital_allowance,
-      capitalPurchases,
-    }),
-    fixedAssets: buildFixedAssets({
-      books,
-      capitalPurchases,
-      capitalAllowance: year.capital_allowance,
-      closingAssets: statements.balance_sheet.assets,
-    }),
+    capitalAllowance: buildCapitalAllowance(businessYear),
+    fixedAssets: buildFixedAssets(businessYear),
+    hirePurchase: buildHirePurchase(businessYear),
+    usage: buildUsage(state, state.ledger),
     selfBilledExpenses,
     complianceNotes,
   };

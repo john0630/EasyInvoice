@@ -6,6 +6,7 @@ import {
   booksBalanceHint,
   suggestedOpeningCapital,
 } from "@/lib/taxBusinessBooksGuide";
+import type { BusinessYear } from "@/lib/taxBusinessYear";
 import { parseAmount } from "@/lib/taxProfileDefaults";
 import type { TaxBooks } from "@/lib/taxStorage";
 
@@ -62,7 +63,8 @@ const BOOK_FIELDS: {
 export function TaxBusinessBooksGuide({
   firstYear,
   books,
-  capitalAllowance,
+  businessYear,
+  manualCapitalAllowance,
   wizardCapitalPurchases,
   wizardDrawings,
   otherCapitalPurchases,
@@ -74,7 +76,7 @@ export function TaxBusinessBooksGuide({
   zeroBusinessConfirmed,
   onFirstYear,
   onBooks,
-  onCapitalAllowance,
+  onManualCapitalAllowance,
   onWizardCapitalPurchases,
   onWizardDrawings,
   onZeroBusiness,
@@ -83,7 +85,8 @@ export function TaxBusinessBooksGuide({
 }: {
   firstYear: boolean;
   books: TaxBooks;
-  capitalAllowance: number;
+  businessYear: BusinessYear;
+  manualCapitalAllowance: number;
   wizardCapitalPurchases: number;
   wizardDrawings: number;
   otherCapitalPurchases: number;
@@ -95,7 +98,7 @@ export function TaxBusinessBooksGuide({
   zeroBusinessConfirmed: boolean;
   onFirstYear: (value: boolean) => void;
   onBooks: (patch: Partial<TaxBooks>) => void;
-  onCapitalAllowance: (value: number) => void;
+  onManualCapitalAllowance: (value: number) => void;
   onWizardCapitalPurchases: (value: number) => void;
   onWizardDrawings: (value: number) => void;
   onZeroBusiness: (value: boolean) => void;
@@ -267,20 +270,41 @@ export function TaxBusinessBooksGuide({
             {formatRm(otherDrawings)} drawings besides the amounts above.
           </p>
         ) : null}
-        <WizardField
-          label="Capital allowance (MYR)"
-          hint="A tax deduction for business equipment. Leave 0 if you are unsure. Do not enter more than the asset cost."
-          optional
-        >
-          <input
-            type="number"
-            min={0}
-            step={0.01}
-            className={wizardInputClass}
-            value={capitalAllowance}
-            onChange={(e) => onCapitalAllowance(parseAmount(e.target.value))}
-          />
-        </WizardField>
+        {businessYear.capitalAllowanceSource === "register" ? (
+          <div className="sm:col-span-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+            Capital allowance from the asset register:{" "}
+            <strong>{formatRm(businessYear.capitalAllowance)}</strong>. The app
+            works it out per asset from cost, business use, and hire purchase
+            payments.{" "}
+            <Link to="/tax/assets" className="font-medium text-brand">
+              Open the asset register
+            </Link>
+          </div>
+        ) : (
+          <WizardField
+            label="Capital allowance typed in (MYR)"
+            hint="Better: add each asset to the asset register and the app calculates capital allowance for you. Only type a figure here if a tax agent gave it to you."
+            optional
+          >
+            <input
+              type="number"
+              min={0}
+              step={0.01}
+              className={wizardInputClass}
+              value={manualCapitalAllowance || ""}
+              onChange={(e) => onManualCapitalAllowance(parseAmount(e.target.value))}
+            />
+          </WizardField>
+        )}
+        {businessYear.totals.unlinked_capital_purchases > 0 ? (
+          <p className="sm:col-span-2 text-xs text-amber-700">
+            {formatRm(businessYear.totals.unlinked_capital_purchases)} of equipment is
+            not in the asset register, so no capital allowance is claimed on it.{" "}
+            <Link to="/tax/assets" className="font-medium text-brand">
+              Add it to the register
+            </Link>
+          </p>
+        ) : null}
       </section>
 
       {statements ? (

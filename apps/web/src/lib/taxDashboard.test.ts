@@ -18,6 +18,8 @@ function emptyState(overrides: Partial<TaxState> = {}): TaxState {
     ledger: [],
     vault: [],
     books: [],
+    assets: [],
+    usageProfiles: [],
     ...overrides,
   };
 }
@@ -193,7 +195,7 @@ describe("buildDashboard", () => {
     year.ea_pcb = 0;
     year.other_income = 1000;
     year.dividend_from_resident_companies = 100000;
-    year.capital_allowance = 1000;
+    year.capital_allowance_manual_override = 1000;
 
     const ledger: TaxLedgerLine[] = [
       {

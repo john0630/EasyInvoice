@@ -16,6 +16,8 @@ export type LocalBackupModuleKey =
   | "taxLedger"
   | "taxVault"
   | "taxBooks"
+  | "taxAssets"
+  | "taxUsageProfiles"
   | "attachments";
 
 export type LocalBackupModuleCount = {
@@ -85,6 +87,8 @@ const MODULES: {
   { key: "taxLedger", label: "Ledger lines" },
   { key: "taxVault", label: "Vault files" },
   { key: "taxBooks", label: "Account books" },
+  { key: "taxAssets", label: "Assets" },
+  { key: "taxUsageProfiles", label: "Usage profiles" },
   { key: "attachments", label: "Attachments" },
 ];
 
@@ -120,6 +124,8 @@ export function countLocalBackupModules(
     taxLedger: arrayCount(snapshot.taxLedger),
     taxVault: arrayCount(snapshot.taxVault),
     taxBooks: arrayCount(snapshot.taxBooks),
+    taxAssets: arrayCount(snapshot.taxAssets),
+    taxUsageProfiles: arrayCount(snapshot.taxUsageProfiles),
     attachments: Math.max(0, attachmentCount),
   };
 

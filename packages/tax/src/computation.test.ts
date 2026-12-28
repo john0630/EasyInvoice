@@ -310,9 +310,63 @@ describe("computeTax", () => {
       },
     });
     expect(result.form).toBe("B");
-    expect(result.business_profit).toBe(-7000);
-    expect(result.business_loss).toBe(7000);
-    expect(result.aggregate_income).toBe(29000);
-    expect(result.chargeable_income).toBe(20000);
+    expect(result.adjusted_income).toBe(-6000);
+    expect(result.ca_used).toBe(0);
+    expect(result.unabsorbed_ca_carried_forward).toBe(1000);
+    expect(result.business_profit).toBe(-6000);
+    expect(result.business_loss).toBe(6000);
+    expect(result.aggregate_income).toBe(30000);
+    expect(result.chargeable_income).toBe(21000);
+  });
+
+  const formB = {
+    sources: { has_employment: true, has_business: true, has_other_income: false },
+    employment_income: 36000,
+    other_income: 0,
+    dividend_from_resident_companies: 0,
+    donations: 0,
+    zakat_fitrah: 0,
+    pcb: 0,
+    relief: {
+      profile: {
+        disabled_self: false,
+        marital_status: "single" as const,
+        spouse_has_income: true,
+        spouse_disabled: false,
+        alimony_paid: 0,
+        dependents: [],
+      },
+      spend: {},
+    },
+  };
+
+  it("limits capital allowance to adjusted income and carries the rest forward", () => {
+    const result = computeTax({
+      ...formB,
+      business_income: 10000,
+      business_expenses: 7000,
+      capital_allowance: 5000,
+      unabsorbed_ca_brought_forward: 1000,
+    });
+    expect(result.adjusted_income).toBe(3000);
+    expect(result.ca_available).toBe(6000);
+    expect(result.ca_used).toBe(3000);
+    expect(result.unabsorbed_ca_carried_forward).toBe(3000);
+    expect(result.business_profit).toBe(0);
+    expect(result.aggregate_income).toBe(36000);
+  });
+
+  it("adds back non-deductible items and balancing adjustments", () => {
+    const result = computeTax({
+      ...formB,
+      business_income: 20000,
+      business_expenses: 6000,
+      capital_allowance: 2000,
+      non_deductible: 300,
+      balancing_charge: 1000,
+      balancing_allowance: 400,
+    });
+    expect(result.adjusted_income).toBe(14900);
+    expect(result.business_profit).toBe(12900);
   });
 });

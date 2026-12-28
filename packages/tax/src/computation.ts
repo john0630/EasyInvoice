@@ -14,8 +14,15 @@ export type TaxComputationInput = {
   sources: IncomeSources;
   employment_income: number;
   business_income: number;
+  /** P&L charges other than depreciation and disposal results (business share). */
   business_expenses: number;
+  /** Claimable capital allowance for this YA (business share). */
   capital_allowance: number;
+  /** Amounts in `business_expenses` that are not deductible, such as fines. */
+  non_deductible?: number;
+  balancing_charge?: number;
+  balancing_allowance?: number;
+  unabsorbed_ca_brought_forward?: number;
   other_income: number;
   dividend_from_resident_companies: number;
   donations: number;
@@ -26,6 +33,12 @@ export type TaxComputationInput = {
 
 export type TaxComputationResult = {
   form: TaxForm;
+  /** Adjusted business income after balancing adjustments, before capital allowance. */
+  adjusted_income: number;
+  ca_available: number;
+  ca_used: number;
+  unabsorbed_ca_carried_forward: number;
+  /** Statutory business income; negative only for a genuine adjusted loss. */
   business_profit: number;
   business_loss: number;
   exempt_income: number;
@@ -66,10 +79,23 @@ export function computeTax(input: TaxComputationInput): TaxComputationResult {
   const form = resolveTaxForm(input.sources);
   const businessIncome = form === "B" ? input.business_income : 0;
   const businessExpenses = form === "B" ? input.business_expenses : 0;
-  const capitalAllowance = form === "B" ? input.capital_allowance : 0;
-  const rawProfit = businessIncome - businessExpenses - capitalAllowance;
-  const business_profit = rawProfit;
-  const business_loss = Math.max(-rawProfit, 0);
+  const isB = form === "B";
+  const adjusted_income = isB
+    ? round2(
+        businessIncome -
+          businessExpenses +
+          (input.non_deductible ?? 0) +
+          (input.balancing_charge ?? 0) -
+          (input.balancing_allowance ?? 0),
+      )
+    : 0;
+  const ca_available = isB
+    ? round2(input.capital_allowance + (input.unabsorbed_ca_brought_forward ?? 0))
+    : 0;
+  const ca_used = round2(Math.min(ca_available, Math.max(adjusted_income, 0)));
+  const unabsorbed_ca_carried_forward = round2(ca_available - ca_used);
+  const business_profit = round2(adjusted_income - ca_used);
+  const business_loss = Math.max(-business_profit, 0);
   const exempt_income = Math.min(
     input.dividend_from_resident_companies,
     YA2026_DIVIDEND_EXEMPTION,
@@ -102,6 +128,10 @@ export function computeTax(input: TaxComputationInput): TaxComputationResult {
   const net = round2(afterZakat - input.pcb);
   return {
     form,
+    adjusted_income,
+    ca_available,
+    ca_used,
+    unabsorbed_ca_carried_forward,
     business_profit,
     business_loss,
     exempt_income,

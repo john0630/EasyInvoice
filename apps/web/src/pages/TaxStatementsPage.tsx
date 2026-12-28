@@ -30,6 +30,8 @@ const SECTIONS = [
   { id: "tax-computation", label: "Tax computation" },
   { id: "self-billed", label: "Self-billed expenses" },
   { id: "fixed-assets", label: "Fixed assets" },
+  { id: "hire-purchase", label: "Hire purchase" },
+  { id: "business-use", label: "Business use" },
   { id: "capital-allowance", label: "Capital allowance" },
 ] as const;
 
@@ -117,7 +119,12 @@ export function TaxStatementsPage() {
       </div>
 
       <nav className="flex flex-wrap gap-2 no-print">
-        {SECTIONS.map((section) => (
+        {SECTIONS.filter(
+          (section) =>
+            (section.id !== "hire-purchase" || pack.hirePurchase.length > 0) &&
+            (section.id !== "business-use" || pack.usage.length > 0) &&
+            (section.id !== "self-billed" || pack.selfBilledExpenses.length > 0),
+        ).map((section) => (
           <a
             key={section.id}
             href={`#${section.id}`}
@@ -139,12 +146,20 @@ export function TaxStatementsPage() {
       )}
 
       {pack.complianceNotes
-        .filter((note) => note.includes("motor vehicle"))
+        .filter((note) => !note.startsWith("Expense lines show"))
         .map((note) => (
           <p key={note} className="text-sm text-amber-800 no-print">
             {note}
           </p>
         ))}
+      {model.businessYear && model.businessYear.totals.unlinked_capital_purchases > 0 ? (
+        <p className="text-sm no-print">
+          <Link to="/tax/assets" className="text-brand font-medium hover:underline">
+            Open the asset register
+          </Link>{" "}
+          to add capital purchases and claim capital allowance.
+        </p>
+      ) : null}
 
       <div className="space-y-8 print:space-y-0">
         <section id="profit-and-loss" className="print:break-after-page">
@@ -160,9 +175,9 @@ export function TaxStatementsPage() {
             />
             <StatementFootnote>
               Employment income is excluded from the business profit and loss.
-              Expense lines show the nature of the cost. Capital allowance is
-              deducted in arriving at net profit so the accounts agree to the
-              tax computation.
+              Expense lines show the business share of each cost. Depreciation
+              is charged in the accounts and replaced by capital allowance in
+              the tax computation.
             </StatementFootnote>
           </StatementSheet>
         </section>
@@ -264,6 +279,40 @@ export function TaxStatementsPage() {
             />
           </StatementSheet>
         </section>
+
+        {pack.hirePurchase.length > 0 ? (
+          <section id="hire-purchase" className="print:break-after-page">
+            <StatementSheet>
+              <StatementHeader
+                pack={pack}
+                title="Hire purchase schedule"
+                subtitle={`For the year ending ${pack.periodEnd}`}
+              />
+              <StatementTable lines={pack.hirePurchase} currentLabel="RM" />
+              <StatementFootnote>
+                Only the interest part of each instalment is an expense. The
+                principal part reduces the amount owed.
+              </StatementFootnote>
+            </StatementSheet>
+          </section>
+        ) : null}
+
+        {pack.usage.length > 0 ? (
+          <section id="business-use" className="print:break-after-page">
+            <StatementSheet>
+              <StatementHeader
+                pack={pack}
+                title="Business use schedule"
+                subtitle={`For the year ending ${pack.periodEnd}`}
+              />
+              <StatementTable lines={pack.usage} currentLabel="RM" />
+              <StatementFootnote>
+                Keep the mileage log or other basis for each percentage for
+                seven years.
+              </StatementFootnote>
+            </StatementSheet>
+          </section>
+        ) : null}
 
         <section id="capital-allowance">
           <StatementSheet>

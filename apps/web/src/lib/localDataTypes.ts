@@ -19,6 +19,8 @@ export type LocalDataSnapshot = {
   taxLedger: unknown[];
   taxVault: unknown[];
   taxBooks: unknown[];
+  taxAssets: unknown[];
+  taxUsageProfiles: unknown[];
   meta: LocalDataMeta;
 };
 
@@ -37,6 +39,8 @@ export const BROWSER_KEYS = {
   taxLedger: "easy-invoice-tax-ledger",
   taxVault: "easy-invoice-tax-vault",
   taxBooks: "easy-invoice-tax-books",
+  taxAssets: "easy-invoice-tax-assets",
+  taxUsageProfiles: "easy-invoice-tax-usage-profiles",
 } as const;
 
 export function emptySnapshot(now = new Date().toISOString()): LocalDataSnapshot {
@@ -55,6 +59,8 @@ export function emptySnapshot(now = new Date().toISOString()): LocalDataSnapshot
     taxLedger: [],
     taxVault: [],
     taxBooks: [],
+    taxAssets: [],
+    taxUsageProfiles: [],
     meta: {
       activeBusinessId: null,
       localStorageImported: false,
@@ -77,7 +83,9 @@ export function isSnapshotEmpty(snapshot: LocalDataSnapshot): boolean {
     (snapshot.taxYears?.length ?? 0) === 0 &&
     (snapshot.taxLedger?.length ?? 0) === 0 &&
     (snapshot.taxVault?.length ?? 0) === 0 &&
-    (snapshot.taxBooks?.length ?? 0) === 0
+    (snapshot.taxBooks?.length ?? 0) === 0 &&
+    (snapshot.taxAssets?.length ?? 0) === 0 &&
+    (snapshot.taxUsageProfiles?.length ?? 0) === 0
   );
 }
 
@@ -102,6 +110,10 @@ export function isValidSnapshot(value: unknown): value is LocalDataSnapshot {
   if (v.taxLedger !== undefined && !Array.isArray(v.taxLedger)) return false;
   if (v.taxVault !== undefined && !Array.isArray(v.taxVault)) return false;
   if (v.taxBooks !== undefined && !Array.isArray(v.taxBooks)) return false;
+  if (v.taxAssets !== undefined && !Array.isArray(v.taxAssets)) return false;
+  if (v.taxUsageProfiles !== undefined && !Array.isArray(v.taxUsageProfiles)) {
+    return false;
+  }
   if (!(v.activeBusinessId === null || typeof v.activeBusinessId === "string")) {
     return false;
   }
@@ -155,6 +167,8 @@ export function snapshotFromBrowserStorage(
   const taxLedger = parseJsonUnknown(getItem(BROWSER_KEYS.taxLedger));
   const taxVault = parseJsonUnknown(getItem(BROWSER_KEYS.taxVault));
   const taxBooks = parseJsonUnknown(getItem(BROWSER_KEYS.taxBooks));
+  const taxAssets = parseJsonUnknown(getItem(BROWSER_KEYS.taxAssets));
+  const taxUsageProfiles = parseJsonUnknown(getItem(BROWSER_KEYS.taxUsageProfiles));
   const activeRaw = getItem(BROWSER_KEYS.activeBusinessId);
   let activeBusinessId: string | null = null;
   if (activeRaw && activeRaw.trim() !== "") {
@@ -187,6 +201,8 @@ export function snapshotFromBrowserStorage(
     taxLedger: Array.isArray(taxLedger) ? taxLedger : [],
     taxVault: Array.isArray(taxVault) ? taxVault : [],
     taxBooks: Array.isArray(taxBooks) ? taxBooks : [],
+    taxAssets: Array.isArray(taxAssets) ? taxAssets : [],
+    taxUsageProfiles: Array.isArray(taxUsageProfiles) ? taxUsageProfiles : [],
     meta: {
       activeBusinessId,
       localStorageImported: true,
@@ -225,6 +241,11 @@ export function applySnapshotToBrowserStorage(
   setItem(BROWSER_KEYS.taxLedger, JSON.stringify(snapshot.taxLedger ?? []));
   setItem(BROWSER_KEYS.taxVault, JSON.stringify(snapshot.taxVault ?? []));
   setItem(BROWSER_KEYS.taxBooks, JSON.stringify(snapshot.taxBooks ?? []));
+  setItem(BROWSER_KEYS.taxAssets, JSON.stringify(snapshot.taxAssets ?? []));
+  setItem(
+    BROWSER_KEYS.taxUsageProfiles,
+    JSON.stringify(snapshot.taxUsageProfiles ?? []),
+  );
 
   if (snapshot.taxProfile == null) {
     if (removeItem) removeItem(BROWSER_KEYS.taxProfile);
@@ -251,6 +272,10 @@ export function normalizeSnapshot(
     taxLedger: Array.isArray(snapshot.taxLedger) ? snapshot.taxLedger : [],
     taxVault: Array.isArray(snapshot.taxVault) ? snapshot.taxVault : [],
     taxBooks: Array.isArray(snapshot.taxBooks) ? snapshot.taxBooks : [],
+    taxAssets: Array.isArray(snapshot.taxAssets) ? snapshot.taxAssets : [],
+    taxUsageProfiles: Array.isArray(snapshot.taxUsageProfiles)
+      ? snapshot.taxUsageProfiles
+      : [],
     activeBusinessId,
     meta: {
       ...snapshot.meta,
