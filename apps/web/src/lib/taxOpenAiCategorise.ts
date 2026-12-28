@@ -1,7 +1,10 @@
 import {
   EXPENSE_HEADS,
+  YA2026_CAPITAL_ALLOWANCE,
   isExpenseHead,
+  type AssetClass,
   type ExpenseHead,
+  type UsageProfileKind,
 } from "@easy-invoice/tax";
 import { taxTreatmentForKind } from "./taxLedgerPage";
 import type { TaxLedgerKind, TaxLedgerLine } from "./taxStorage";
@@ -11,13 +14,44 @@ export const OPENAI_CHAT_COMPLETIONS_URL = "/api/openai/v1/chat/completions";
 
 export type CategoriseKind = "business_expense" | "capital_purchase" | "personal";
 
+export type CapitalCandidate = {
+  asset_class: AssetClass;
+  confidence: "low" | "medium" | "high";
+};
+
 export type CategoriseSuggestion = {
   expense_head: ExpenseHead;
   statement_description: string;
   suggested_kind: CategoriseKind;
   category_valid: boolean;
   reason: string;
+  /** Suggestion only; the user confirms before anything changes. */
+  capital_candidate: CapitalCandidate | null;
+  usage_profile_kind: UsageProfileKind | null;
 };
+
+const ASSET_CLASSES = Object.keys(YA2026_CAPITAL_ALLOWANCE.rates) as AssetClass[];
+const USAGE_PROFILE_KINDS: UsageProfileKind[] = [
+  "vehicle",
+  "phone",
+  "internet",
+  "home_office",
+  "laptop",
+  "other",
+];
+const CONFIDENCE = ["low", "medium", "high"] as const;
+
+function parseCapitalCandidate(value: unknown): CapitalCandidate | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Record<string, unknown>;
+  const assetClass = ASSET_CLASSES.find((item) => item === row.asset_class);
+  const confidence = CONFIDENCE.find((item) => item === row.confidence);
+  return assetClass && confidence ? { asset_class: assetClass, confidence } : null;
+}
+
+function parseUsageProfileKind(value: unknown): UsageProfileKind | null {
+  return USAGE_PROFILE_KINDS.find((item) => item === value) ?? null;
+}
 
 export type ParseCategoriseResult =
   | { ok: true; suggestion: CategoriseSuggestion }
@@ -93,6 +127,11 @@ export function parseCategoriseResponse(raw: string): ParseCategoriseResult {
       suggested_kind: row.suggested_kind,
       category_valid: Boolean(row.category_valid),
       reason,
+      capital_candidate: parseCapitalCandidate(row.capital_candidate),
+      usage_profile_kind:
+        row.suggested_kind === "business_expense"
+          ? parseUsageProfileKind(row.usage_profile_kind)
+          : null,
     },
   };
 }
@@ -105,13 +144,19 @@ export function applyCategoriseAccept(
   >,
 ): TaxLedgerLine {
   const kind = suggestion.suggested_kind;
-  return {
+  const accepted: TaxLedgerLine = {
     ...line,
     kind,
     tax_treatment: taxTreatmentForKind(kind),
     expense_head: kind === "personal" ? "" : suggestion.expense_head,
     statement_description: suggestion.statement_description.trim().slice(0, 200),
   };
+  if (kind !== "business_expense") {
+    accepted.usage_profile_id = null;
+    accepted.business_pct_override = null;
+    accepted.non_deductible_reason = null;
+  }
+  return accepted;
 }
 
 function categorisePrompt(input: RequestCategoriseInput): string {
@@ -124,7 +169,11 @@ function categorisePrompt(input: RequestCategoriseInput): string {
       "Motor vehicle expenses: running costs such as fuel, toll, parking, or servicing.",
       "Purchases: goods bought for resale or for use as trading stock.",
       "Other expenses: only when no other head fits.",
+      "capital_candidate: when the item is equipment, a device, furniture, or a vehicle that lasts more than a year, give its asset_class and your confidence; otherwise null.",
+      "usage_profile_kind: when a business expense is often shared with private use (car running costs, phone bills, internet bills, home office costs), give the kind of usage profile; otherwise null.",
     ],
+    asset_classes: ASSET_CLASSES,
+    usage_profile_kinds: USAGE_PROFILE_KINDS,
     line: {
       ya: input.line.ya,
       date: input.line.date,
@@ -141,6 +190,8 @@ function categorisePrompt(input: RequestCategoriseInput): string {
       suggested_kind: "business_expense | capital_purchase | personal",
       category_valid: "false when the current head is blank or should be amended",
       reason: "one or two sentences",
+      capital_candidate: "{ asset_class, confidence: low | medium | high } or null",
+      usage_profile_kind: "one usage profile kind or null",
     },
   });
 }

@@ -39,7 +39,37 @@ describe("parseCategoriseResponse", () => {
         suggested_kind: "capital_purchase",
         category_valid: false,
         reason: "A motorcycle kept for the business is capital expenditure.",
+        capital_candidate: null,
+        usage_profile_kind: null,
       },
+    });
+  });
+
+  it("reads capital and usage profile suggestions and drops invalid ones", () => {
+    const capital = parseCategoriseResponse(
+      JSON.stringify({
+        expense_head: "capital_purchase",
+        suggested_kind: "capital_purchase",
+        capital_candidate: { asset_class: "motor_vehicle", confidence: "high" },
+        usage_profile_kind: "vehicle",
+      }),
+    );
+    expect(capital.ok && capital.suggestion).toMatchObject({
+      capital_candidate: { asset_class: "motor_vehicle", confidence: "high" },
+      usage_profile_kind: null,
+    });
+
+    const shared = parseCategoriseResponse(
+      JSON.stringify({
+        expense_head: "telephone_and_internet",
+        suggested_kind: "business_expense",
+        capital_candidate: { asset_class: "spaceship", confidence: "high" },
+        usage_profile_kind: "internet",
+      }),
+    );
+    expect(shared.ok && shared.suggestion).toMatchObject({
+      capital_candidate: null,
+      usage_profile_kind: "internet",
     });
   });
 
@@ -118,6 +148,14 @@ describe("requestLedgerCategorisation", () => {
 });
 
 describe("applyCategoriseAccept", () => {
+  it("clears usage links when a line stops being a business expense", () => {
+    const next = applyCategoriseAccept(
+      { ...expenseLine, usage_profile_id: "car", business_pct_override: 60 },
+      { expense_head: "capital_purchase", statement_description: "Car", suggested_kind: "capital_purchase" },
+    );
+    expect(next).toMatchObject({ usage_profile_id: null, business_pct_override: null });
+  });
+
   it("moves an accepted capital purchase off business expenses", () => {
     const next = applyCategoriseAccept(expenseLine, {
       expense_head: "capital_purchase",

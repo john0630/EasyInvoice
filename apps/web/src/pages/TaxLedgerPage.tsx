@@ -12,6 +12,7 @@ import {
 } from "@easy-invoice/tax";
 import { LedgerLineShareNote } from "@/components/tax/LedgerLineShareNote";
 import { LedgerLinkFields } from "@/components/tax/LedgerLinkFields";
+import { ReviewSuggestionHints } from "@/components/tax/ReviewSuggestionHints";
 import { useAuth } from "@/hooks/useAuth";
 import { useDocumentOps } from "@/hooks/useDocument";
 import { useOrganization } from "@/hooks/useOrganization";
@@ -123,7 +124,17 @@ type LineReview = {
   draftHead: string;
   draftDescription: string;
   draftKind: CategoriseSuggestion["suggested_kind"];
+  draftProfileId: string;
 };
+
+function defaultProfileForKind(
+  kind: CategoriseSuggestion["usage_profile_kind"],
+  profiles: UsageProfile[],
+): string {
+  if (!kind) return "";
+  const matches = profiles.filter((profile) => profile.kind === kind);
+  return matches.length === 1 ? matches[0].id : "";
+}
 
 function todayIso(): string {
   const now = new Date();
@@ -507,6 +518,9 @@ export function TaxLedgerPage() {
             draftHead: result.suggestion.expense_head,
             draftDescription: result.suggestion.statement_description,
             draftKind: result.suggestion.suggested_kind,
+            draftProfileId:
+              line.usage_profile_id ??
+              defaultProfileForKind(result.suggestion.usage_profile_kind, usageProfiles),
           },
         ];
       });
@@ -526,11 +540,15 @@ export function TaxLedgerPage() {
       return;
     }
     try {
-      const accepted = applyCategoriseAccept(line, {
+      const categorised = applyCategoriseAccept(line, {
         expense_head: (expenseHead || "other_expenses") as CategoriseSuggestion["expense_head"],
         statement_description: review.draftDescription,
         suggested_kind: review.draftKind,
       });
+      const accepted =
+        categorised.kind === "business_expense" && review.draftProfileId
+          ? { ...categorised, usage_profile_id: review.draftProfileId, business_pct_override: null }
+          : categorised;
       await saveLedgerLine(accepted);
       await syncAcceptedCategoryToSources(accepted);
       setReviews((current) =>
@@ -1283,6 +1301,22 @@ export function TaxLedgerPage() {
                           <option value="personal">Personal</option>
                         </select>
                       </label>
+                      <ReviewSuggestionHints
+                        suggestion={review.suggestion}
+                        draftKind={review.draftKind}
+                        draftProfileId={review.draftProfileId}
+                        profiles={usageProfiles}
+                        inputClass={inputClass}
+                        onProfileChange={(profileId) =>
+                          setReviews((current) =>
+                            current.map((item) =>
+                              item.lineId === review.lineId
+                                ? { ...item, draftProfileId: profileId }
+                                : item,
+                            ),
+                          )
+                        }
+                      />
                       <div className="flex gap-2">
                         <button
                           type="button"
