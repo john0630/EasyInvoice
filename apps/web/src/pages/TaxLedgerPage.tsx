@@ -1400,7 +1400,7 @@ export function TaxLedgerPage() {
         ) : null}
       </section>
 
-      <section className="mb-8">
+      <section id="add-line" className="mb-8">
         <h2 className="text-lg font-semibold mb-3">Add a line</h2>
         <form
           className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4"

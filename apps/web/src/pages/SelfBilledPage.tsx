@@ -296,7 +296,7 @@ export function SelfBilledPage() {
           }}
           nextNumberPreview={previewNumber()}
         />
-        <div className="lg:sticky lg:top-20 self-start">
+        <div className="lg:sticky lg:top-32 self-start">
           <SelfBilledPreview form={form} />
         </div>
       </div>

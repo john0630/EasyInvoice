@@ -249,7 +249,7 @@ export function DocumentPage() {
             }
           />
         </div>
-        <div className="lg:sticky lg:top-20 lg:self-start">
+        <div className="lg:sticky lg:top-32 lg:self-start">
           <HtmlPreview
             form={form}
             seller={displaySeller}

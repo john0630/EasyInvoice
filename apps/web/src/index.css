@@ -5,8 +5,57 @@
   --color-brand-dark: #1e40af;
 }
 
+html {
+  /* Keeps anchor targets clear of the sticky header and its section tabs. */
+  scroll-padding-top: 7.5rem;
+}
+
 body {
   @apply bg-slate-50 text-slate-900 antialiased;
+}
+
+.scrollbar-none {
+  scrollbar-width: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes nav-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes nav-drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+.nav-menu-in {
+  animation: nav-menu-in 120ms ease-out;
+  transform-origin: top;
+}
+
+.nav-drawer-in {
+  animation: nav-drawer-in 200ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-menu-in,
+  .nav-drawer-in {
+    animation: none;
+  }
 }
 
 @media print {

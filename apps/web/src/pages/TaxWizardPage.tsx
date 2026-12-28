@@ -1587,7 +1587,7 @@ export function TaxWizardPage() {
           </div>
         </div>
 
-        <aside className="space-y-4 lg:sticky lg:top-20 h-fit">
+        <aside className="space-y-4 lg:sticky lg:top-32 h-fit">
           <div className="rounded-2xl border border-slate-200 bg-white p-4">
             <p className="text-sm font-semibold text-slate-800">What you need</p>
             <ul className="mt-2 space-y-2">

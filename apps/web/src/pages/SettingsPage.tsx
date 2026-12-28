@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { formatAmount, hasNotesContent } from "@yisuan/shared";
 import { NotesContent } from "@/components/NotesContent";
@@ -24,6 +24,13 @@ import {
 } from "@/lib/localBackupCounts";
 import type { OrganizationSettings } from "@/lib/supabase";
 
+const SETTINGS_TABS = ["general", "businesses", "contacts", "backup"] as const;
+type SettingsTab = (typeof SETTINGS_TABS)[number];
+
+function parseSettingsTab(value: string | null): SettingsTab {
+  return SETTINGS_TABS.find((key) => key === value) ?? "general";
+}
+
 export function SettingsPage() {
   const { user } = useAuth();
   const { settings, orgId, updateSettings, loading } = useOrganization(user?.id);
@@ -32,9 +39,10 @@ export function SettingsPage() {
 
   const [form, setForm] = useState<Partial<OrganizationSettings>>({});
   const [saving, setSaving] = useState(false);
-  const [tab, setTab] = useState<"general" | "businesses" | "contacts" | "backup">(
-    "general",
-  );
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab: SettingsTab = localMode ? parseSettingsTab(searchParams.get("tab")) : "general";
+  const setTab = (next: SettingsTab) =>
+    setSearchParams(next === "general" ? {} : { tab: next }, { replace: true });
   const [backupBusy, setBackupBusy] = useState(false);
   const [restoreFile, setRestoreFile] = useState<File | null>(null);
   const [restoreDragOver, setRestoreDragOver] = useState(false);
