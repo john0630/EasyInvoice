@@ -37,6 +37,9 @@ const FORM_BE_KEYS = [
 ] as const;
 
 const FORM_B_KEYS = [
+  "adjusted_income",
+  "capital_allowance_absorbed",
+  "unabsorbed_ca_carried_forward",
   "business_profit",
   "employment_income",
   "dividend_income",
@@ -164,6 +167,9 @@ describe("buildFieldMap", () => {
       "B39",
       "B39",
     ]);
+    expect(byKey.adjusted_income.amount).toBe(15000);
+    expect(byKey.capital_allowance_absorbed.amount).toBe(1000);
+    expect(byKey.unabsorbed_ca_carried_forward.amount).toBe(0);
     expect(byKey.business_profit.code).toBe("B1");
     expect(byKey.business_profit.amount).toBe(14000);
     expect(byKey.employment_income.code).toBe("B7");
@@ -175,6 +181,35 @@ describe("buildFieldMap", () => {
     expect(byKey.chargeable_income.amount).toBe(43000);
     expect(byKey.dividend_tax.code).toBe("B27");
     expect(byKey.tax_charged.code).toBe("B30");
+  });
+
+  it("shows capital allowance carried forward when adjusted income is too small", () => {
+    const reliefs = computeReliefs(reliefInput);
+    const computation = computeTax({
+      sources: { has_employment: false, has_business: true, has_other_income: false },
+      employment_income: 0,
+      business_income: 10000,
+      business_expenses: 8000,
+      capital_allowance: 3000,
+      unabsorbed_ca_brought_forward: 500,
+      other_income: 0,
+      dividend_from_resident_companies: 0,
+      donations: 0,
+      zakat_fitrah: 0,
+      pcb: 0,
+      relief: reliefInput,
+    });
+    const rows = buildFieldMap(
+      { full_name: "Amina", tin: "IG1234567890" },
+      { ya: 2026, ea_gross: null, other_income: 0 },
+      computation,
+      reliefs,
+    );
+    const byKey = Object.fromEntries(rows.map((row) => [row.key, row]));
+    expect(byKey.adjusted_income.amount).toBe(2000);
+    expect(byKey.capital_allowance_absorbed.amount).toBe(2000);
+    expect(byKey.unabsorbed_ca_carried_forward.amount).toBe(1500);
+    expect(byKey.business_profit.amount).toBe(0);
   });
 
   it("maps Form BE resident-company dividends, exempt portion, excess, and 2 percent tax", () => {

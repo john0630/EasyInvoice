@@ -318,7 +318,8 @@ describe("buildTaxPack", () => {
     expect(pack.form).toBe("B");
     expect(pack.showStatements).toBe(true);
     expect(pack.statements?.profit_and_loss.net_profit).toBe(15000);
-    expect(pack.fieldMap[0]?.key).toBe("business_profit");
+    expect(pack.fieldMap.find((row) => row.code !== "")?.key).toBe("business_profit");
+    expect(pack.fieldMap.find((row) => row.key === "adjusted_income")?.amount).toBe(15000);
   });
 });
 

@@ -43,6 +43,9 @@ const FORM_BE_KEYS = [
 ] as const;
 
 const FORM_B_KEYS = [
+  "adjusted_income",
+  "capital_allowance_absorbed",
+  "unabsorbed_ca_carried_forward",
   "business_profit",
   "employment_income",
   "dividend_income",
@@ -63,9 +66,12 @@ const FORM_B_KEYS = [
   "tax_refund",
 ] as const;
 
-type FieldMapKey = (typeof FORM_BE_KEYS)[number];
+type FieldMapKey = (typeof FORM_BE_KEYS)[number] | (typeof FORM_B_KEYS)[number];
 
 const LABELS: Record<FieldMapKey, string> = {
+  adjusted_income: "Adjusted business income (working, from the tax computation)",
+  capital_allowance_absorbed: "Capital allowance claimed this year (working)",
+  unabsorbed_ca_carried_forward: "Unabsorbed capital allowance carried forward (working)",
   employment_income: "Employment income",
   business_profit: "Business profit",
   dividend_income: "Resident-company dividends",
@@ -87,6 +93,9 @@ const LABELS: Record<FieldMapKey, string> = {
 };
 
 const FORM_BE_CODES: Record<FieldMapKey, string> = {
+  adjusted_income: "",
+  capital_allowance_absorbed: "",
+  unabsorbed_ca_carried_forward: "",
   employment_income: "B1",
   business_profit: "",
   dividend_income: "",
@@ -108,6 +117,9 @@ const FORM_BE_CODES: Record<FieldMapKey, string> = {
 };
 
 const FORM_B_CODES: Record<FieldMapKey, string> = {
+  adjusted_income: "",
+  capital_allowance_absorbed: "",
+  unabsorbed_ca_carried_forward: "",
   employment_income: "B7",
   business_profit: "B1",
   dividend_income: "",
@@ -129,6 +141,7 @@ const FORM_B_CODES: Record<FieldMapKey, string> = {
 };
 
 function keysFor(form: TaxForm): readonly FieldMapKey[] {
+  // Form B rows without a code are workings that back up B1; they are not typed into MyTax.
   return form === "B" ? FORM_B_KEYS : FORM_BE_KEYS;
 }
 
@@ -148,6 +161,9 @@ export function buildFieldMap(
   const dividendExempt = computation.exempt_income;
   const dividendExcess = Math.max(dividendIncome - dividendExempt, 0);
   const amounts: Record<FieldMapKey, number> = {
+    adjusted_income: computation.adjusted_income,
+    capital_allowance_absorbed: computation.ca_used,
+    unabsorbed_ca_carried_forward: computation.unabsorbed_ca_carried_forward,
     employment_income: ya.ea_gross ?? 0,
     business_profit: computation.business_profit,
     dividend_income: dividendIncome,
