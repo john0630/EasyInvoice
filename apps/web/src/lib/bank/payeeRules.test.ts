@@ -100,6 +100,7 @@ describe("built-in proposals", () => {
       "ALEX TAN",
     );
     expect(proposal).toMatchObject({
+      origin: "builtin",
       kind: "other_income",
       tax_treatment: "exempt",
       evidence: "statement",

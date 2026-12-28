@@ -59,7 +59,7 @@ export type ProposalAction =
   | "ignore"
   | "needs_input";
 
-export type ProposalOrigin = "rule" | "invoice" | "ledger" | "ai" | "user";
+export type ProposalOrigin = "rule" | "builtin" | "invoice" | "ledger" | "ai" | "user";
 
 export type Confidence = "high" | "medium" | "low";
 

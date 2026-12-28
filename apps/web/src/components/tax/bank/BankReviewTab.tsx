@@ -73,6 +73,7 @@ export function BankReviewTab({
   handlers,
   onAcceptReady,
   onRunAccountant,
+  onRecheck,
   onDeleteRule,
 }: {
   lines: BankLineRecord[];
@@ -86,6 +87,7 @@ export function BankReviewTab({
   handlers: Handlers;
   onAcceptReady: (lines: BankLineRecord[]) => void;
   onRunAccountant: (lines: BankLineRecord[]) => void;
+  onRecheck: (lines: BankLineRecord[]) => void;
   onDeleteRule: (rule: PayeeRule) => void;
 }) {
   const [showDone, setShowDone] = useState(false);
@@ -115,6 +117,17 @@ export function BankReviewTab({
             className="rounded-lg bg-violet-600 px-3 py-1.5 font-medium text-white hover:bg-violet-700 disabled:opacity-60"
           >
             Ask the AI accountant ({toAsk.length})
+          </button>
+        ) : null}
+        {pending.length > 0 ? (
+          <button
+            type="button"
+            disabled={busyId != null}
+            onClick={() => onRecheck(pending)}
+            title="Look again for invoices, existing entries and remembered payees"
+            className="rounded-lg border border-slate-200 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+          >
+            Check matches again
           </button>
         ) : null}
         <button
@@ -174,7 +187,7 @@ export function BankReviewTab({
       />
       <Group
         title="Ready"
-        hint="Matched to an invoice or an existing entry, remembered, or high confidence."
+        hint="Matched to an invoice or an existing entry, remembered, a standard bank item, or high confidence."
         lines={groups.ready}
         rowProps={rowProps}
         handlers={handlers}

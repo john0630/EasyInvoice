@@ -292,7 +292,10 @@ export function BankReviewRow({
   const [answer, setAnswer] = useState("");
   const proposal = line.proposal;
   const canAccept = proposal != null && proposal.action !== "needs_input";
-  const bankText = [line.type_text, ...line.details.filter((detail) => detail !== line.counterparty)]
+  const bankText = [
+    line.counterparty ? line.type_text : "",
+    ...line.details.filter((detail) => detail !== line.counterparty),
+  ]
     .filter(Boolean)
     .join(" · ");
 
@@ -309,9 +312,13 @@ export function BankReviewRow({
             <span className="font-medium text-slate-800">
               {proposalSummary(proposal, { documents, ledger, profiles, ya })}
             </span>
-            {proposal ? (
+            {proposal && proposal.action !== "needs_input" ? (
               <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${CONFIDENCE_STYLES[proposal.confidence]}`}>
-                {proposal.origin === "rule" ? "remembered" : `${proposal.confidence} confidence`}
+                {proposal.origin === "rule"
+                  ? "remembered"
+                  : proposal.origin === "builtin"
+                    ? "standard bank item"
+                    : `${proposal.confidence} confidence`}
               </span>
             ) : null}
             {proposal?.evidence === "statement" ? (

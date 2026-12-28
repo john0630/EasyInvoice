@@ -219,6 +219,7 @@ export function TaxBankPage() {
           onRunAccountant={(lines) =>
             void run("all", () => accountant.propose(lines, apiKey), "The AI accountant has reviewed the lines")
           }
+          onRecheck={(lines) => void run("all", () => accountant.recheck(lines), "Matches checked again")}
           onDeleteRule={(rule) => void run(rule.id, () => accountant.deletePayeeRule(rule.id), "Payee forgotten")}
         />
       ) : null}

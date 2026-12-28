@@ -115,7 +115,7 @@ export function builtInProposal(
   if (line.direction === "in" && INTEREST_PATTERN.test(text)) {
     return {
       action: "post",
-      origin: "rule",
+      origin: "builtin",
       kind: "other_income",
       tax_treatment: "exempt",
       statement_description: "Bank interest",
@@ -128,7 +128,7 @@ export function builtInProposal(
   if (line.direction === "in" && isOwnerName(line.counterparty, ownerName)) {
     return {
       action: "post",
-      origin: "rule",
+      origin: "builtin",
       kind: "capital_introduced",
       tax_treatment: "exempt",
       statement_description: "Capital introduced by owner",

@@ -53,6 +53,7 @@ export function groupReviewLines(lines: BankLineRecord[]): ReviewGroups {
     else if (
       proposal.confidence === "high" ||
       proposal.origin === "rule" ||
+      proposal.origin === "builtin" ||
       (proposal.origin === "invoice" && proposal.confidence !== "low")
     ) {
       groups.ready.push(line);

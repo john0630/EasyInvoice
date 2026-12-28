@@ -130,6 +130,32 @@ export function useBankAccountant(orgId: string | null, settings: OrganizationSe
     [openDocuments, context],
   );
 
+  /** Re-runs the matching that needs no AI; earlier AI or user answers stay when nothing matches now. */
+  const recheck = useCallback(
+    async (lines: BankLineRecord[]) => {
+      const targets = lines.filter((line) => line.status === "pending" && line.proposal?.origin !== "user");
+      if (targets.length === 0) return;
+      const current = loadBankState();
+      const proposals = await proposeForLines({
+        lines: targets,
+        allLines: current.lines,
+        rules: current.rules,
+        documents: openDocuments,
+        ledger: loadTaxState().ledger,
+        context,
+        apiKey: "",
+      });
+      await saveBankLines(
+        targets.map((line) => {
+          const next = proposals.get(line.id);
+          const keep = next?.action === "needs_input" && line.proposal?.origin === "ai";
+          return { ...line, proposal: keep ? line.proposal : (next ?? line.proposal) };
+        }),
+      );
+    },
+    [openDocuments, context],
+  );
+
   const importFiles = useCallback(
     async (
       file: File,
@@ -294,6 +320,7 @@ export function useBankAccountant(orgId: string | null, settings: OrganizationSe
     evidenceItems,
     importFiles,
     propose,
+    recheck,
     accept,
     reject,
     unpost,
