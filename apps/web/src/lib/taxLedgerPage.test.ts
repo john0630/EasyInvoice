@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { UsageProfile } from "@easy-invoice/tax";
 import {
   LEDGER_PAGE_SIZES,
   LEDGER_YA,
@@ -6,6 +7,7 @@ import {
   buildUpdatedLedgerLine,
   ledgerAttachmentForLine,
   ledgerDocumentPreviewPath,
+  ledgerLineShare,
   filterLedgerLines,
   filterLedgerLinesByMonth,
   formatClaimedAt,
@@ -379,6 +381,115 @@ describe("buildManualLedgerLine", () => {
         kind: "business_income",
       }),
     ).toEqual({ ok: false, error: "Description is required" });
+  });
+});
+
+describe("ledger usage and asset links", () => {
+  const base = { date: "2026-06-10", description: "Petrol", amount: "100" };
+  const car: UsageProfile = {
+    id: "car",
+    name: "Honda City",
+    kind: "vehicle",
+    asset_id: null,
+    years: [
+      {
+        ya: 2026,
+        method: "declared",
+        business_pct: 70,
+        odometer_start: null,
+        odometer_end: null,
+        business_km: null,
+        basis_note: "",
+        vault_file_id: null,
+      },
+    ],
+  };
+
+  it("requires an asset for a financing instalment", () => {
+    expect(buildManualLedgerLine({ ...base, kind: "hp_instalment" })).toEqual({
+      ok: false,
+      error: "Choose the asset this instalment pays for",
+    });
+    const result = buildManualLedgerLine({ ...base, kind: "hp_instalment", asset_id: "asset-1" });
+    expect(result.ok && result.line).toMatchObject({ kind: "hp_instalment", asset_id: "asset-1" });
+  });
+
+  it("saves a profile link, a share override and a non-deductible reason on expenses", () => {
+    const result = buildManualLedgerLine({
+      ...base,
+      kind: "business_expense",
+      expense_head: "motor_vehicle_expenses",
+      usage_profile_id: "car",
+      business_pct_override: "60",
+      non_deductible_reason: "fine",
+    });
+    expect(result.ok && result.line).toMatchObject({
+      usage_profile_id: "car",
+      business_pct_override: 60,
+      non_deductible_reason: "fine",
+      asset_id: null,
+    });
+  });
+
+  it("rejects a share outside 0 to 100 and unknown reasons", () => {
+    expect(
+      buildManualLedgerLine({ ...base, kind: "business_expense", business_pct_override: "120" }),
+    ).toEqual({ ok: false, error: "Business share must be between 0 and 100" });
+    expect(
+      buildManualLedgerLine({ ...base, kind: "business_expense", non_deductible_reason: "gift" }),
+    ).toEqual({ ok: false, error: "Unknown reason" });
+  });
+
+  it("clears links when an expense becomes another kind", () => {
+    const existing = {
+      id: "line-2",
+      ya: 2026,
+      date: "2026-06-10",
+      description: "Petrol",
+      amount: 100,
+      kind: "business_expense" as const,
+      tax_treatment: "taxable" as const,
+      source: "manual" as const,
+      expense_head: "motor_vehicle_expenses",
+      usage_profile_id: "car",
+      business_pct_override: 60,
+    };
+    const result = buildUpdatedLedgerLine(existing, { ...base, kind: "personal" });
+    expect(result.ok && result.line).toMatchObject({
+      usage_profile_id: null,
+      business_pct_override: null,
+    });
+    const kept = buildUpdatedLedgerLine(existing, { ...base, kind: "business_expense", expense_head: "motor_vehicle_expenses" });
+    expect(kept.ok && kept.line).toMatchObject({ usage_profile_id: "car", business_pct_override: 60 });
+  });
+
+  it("shows the business and private split, including automatic links", () => {
+    const line = {
+      id: "line-3",
+      ya: 2026,
+      date: "2026-06-10",
+      description: "Petrol",
+      amount: 100,
+      kind: "business_expense" as const,
+      tax_treatment: "taxable" as const,
+      source: "manual" as const,
+      expense_head: "motor_vehicle_expenses",
+    };
+    expect(ledgerLineShare(line, [car])).toMatchObject({
+      pct: 70,
+      business: 70,
+      personal: 30,
+      profileName: "Honda City",
+      linkedAutomatically: true,
+      confirmed: true,
+      needsProfile: false,
+    });
+    expect(ledgerLineShare(line, [])).toMatchObject({ needsProfile: true, business: 100 });
+    expect(ledgerLineShare({ ...line, business_pct_override: 100 }, [car])).toMatchObject({
+      pct: 100,
+      linkedAutomatically: false,
+    });
+    expect(ledgerLineShare({ ...line, expense_head: "rental" }, [car])).toBeNull();
   });
 });
 

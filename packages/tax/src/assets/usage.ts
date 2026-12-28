@@ -77,6 +77,23 @@ export function assetUsage(
   return profileUsage(profile, ya);
 }
 
+const AUTO_PROFILE_KINDS: Record<string, UsageProfile["kind"][]> = {
+  motor_vehicle_expenses: ["vehicle"],
+  telephone_and_internet: ["phone", "internet"],
+};
+
+/** The only profile matching a mixed-use expense head, used when a line is not linked explicitly. */
+export function autoUsageProfile(
+  line: Pick<EngineLedgerLine, "kind" | "expense_head">,
+  profiles: UsageProfile[],
+): UsageProfile | undefined {
+  if (line.kind !== "business_expense") return undefined;
+  const kinds = AUTO_PROFILE_KINDS[line.expense_head ?? ""];
+  if (!kinds) return undefined;
+  const candidates = profiles.filter((profile) => kinds.includes(profile.kind));
+  return candidates.length === 1 ? candidates[0] : undefined;
+}
+
 export function lineUsage(
   line: EngineLedgerLine,
   profiles: UsageProfile[],
@@ -93,7 +110,8 @@ export function lineUsage(
     (line.usage_profile_id
       ? profiles.find((item) => item.id === line.usage_profile_id)
       : undefined) ??
-    (line.asset_id ? profileForAsset(line.asset_id, profiles) : undefined);
+    (line.asset_id ? profileForAsset(line.asset_id, profiles) : undefined) ??
+    (line.usage_profile_id ? undefined : autoUsageProfile(line, profiles));
   if (profile) return profileUsage(profile, line.ya);
   const needsProfile =
     line.kind === "business_expense" && MIXED_USE_HEADS.has(line.expense_head ?? "");
@@ -111,6 +129,8 @@ export function splitLine(line: EngineLedgerLine, profiles: UsageProfile[]): Lin
   return { ...usage, business_amount, private_amount: round2(line.amount - business_amount) };
 }
 
-export function lineNeedsUsageProfile(line: EngineLedgerLine): boolean {
+export function lineNeedsUsageProfile(
+  line: Pick<EngineLedgerLine, "kind" | "expense_head">,
+): boolean {
   return line.kind === "business_expense" && MIXED_USE_HEADS.has(line.expense_head ?? "");
 }

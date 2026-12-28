@@ -1,4 +1,10 @@
-import { isExpenseHead } from "@easy-invoice/tax";
+import {
+  isExpenseHead,
+  lineNeedsUsageProfile,
+  splitLine,
+  type UsageProfile,
+} from "@easy-invoice/tax";
+import { NON_DEDUCTIBLE_REASONS } from "./taxAssetRecords";
 import {
   canImportDocument,
   issueDateYear,
@@ -69,6 +75,7 @@ export const LEDGER_KINDS: TaxLedgerKind[] = [
   "pcb",
   "capital_purchase",
   "drawing",
+  "hp_instalment",
 ];
 
 export const MANUAL_LEDGER_KINDS: TaxLedgerKind[] = [
@@ -78,6 +85,7 @@ export const MANUAL_LEDGER_KINDS: TaxLedgerKind[] = [
   "personal",
   "capital_purchase",
   "drawing",
+  "hp_instalment",
 ];
 
 export const WIZARD_LEDGER_KINDS: TaxLedgerKind[] = [
@@ -128,6 +136,12 @@ export type ManualLedgerInput = {
   relief_type?: string;
   expense_head?: string;
   statement_description?: string;
+  /** Profile id; "" means none. */
+  usage_profile_id?: string;
+  /** Percentage text; "" means use the profile. */
+  business_pct_override?: string;
+  asset_id?: string;
+  non_deductible_reason?: string;
 };
 
 export type ManualLedgerResult =
@@ -469,6 +483,102 @@ function parseAmount(value: string): number | null {
   return amount;
 }
 
+export type LedgerLineShare = {
+  pct: number;
+  business: number;
+  personal: number;
+  profileName: string | null;
+  linkedAutomatically: boolean;
+  confirmed: boolean;
+  needsProfile: boolean;
+};
+
+/** Business and private split of an expense line, or null when the line is not an expense or is fully business with nothing to explain. */
+export function ledgerLineShare(
+  line: TaxLedgerLine,
+  profiles: UsageProfile[],
+): LedgerLineShare | null {
+  if (line.kind !== "business_expense") return null;
+  const split = splitLine(line, profiles);
+  if (split.source === "default" && split.confirmed) return null;
+  const profile = profiles.find((item) => item.id === split.profile_id);
+  return {
+    pct: split.pct,
+    business: split.business_amount,
+    personal: split.private_amount,
+    profileName: profile?.name ?? null,
+    linkedAutomatically:
+      Boolean(profile) && split.source !== "override" && !line.usage_profile_id && !line.asset_id,
+    confirmed: split.confirmed,
+    needsProfile: split.source === "default" && lineNeedsUsageProfile(line),
+  };
+}
+
+type LinkFields = Pick<
+  TaxLedgerLine,
+  "usage_profile_id" | "business_pct_override" | "asset_id" | "non_deductible_reason"
+>;
+
+function linkFields(
+  kind: TaxLedgerKind,
+  input: ManualLedgerInput,
+  existing: Partial<LinkFields> = {},
+): { ok: true; fields: LinkFields } | { ok: false; error: string } {
+  const pick = (value: string | undefined, fallback: string | null | undefined) =>
+    value === undefined ? fallback ?? null : value.trim() || null;
+  if (kind === "hp_instalment") {
+    const assetId = pick(input.asset_id, existing.asset_id);
+    if (!assetId) return { ok: false, error: "Choose the asset this instalment pays for" };
+    return {
+      ok: true,
+      fields: { usage_profile_id: null, business_pct_override: null, asset_id: assetId, non_deductible_reason: null },
+    };
+  }
+  if (kind === "capital_purchase") {
+    return {
+      ok: true,
+      fields: {
+        usage_profile_id: null,
+        business_pct_override: null,
+        asset_id: existing.asset_id ?? null,
+        non_deductible_reason: null,
+      },
+    };
+  }
+  if (kind !== "business_expense") {
+    return {
+      ok: true,
+      fields: { usage_profile_id: null, business_pct_override: null, asset_id: null, non_deductible_reason: null },
+    };
+  }
+  const overrideText =
+    input.business_pct_override === undefined
+      ? existing.business_pct_override == null
+        ? ""
+        : String(existing.business_pct_override)
+      : input.business_pct_override.trim();
+  let override: number | null = null;
+  if (overrideText !== "") {
+    override = Number(overrideText);
+    if (!Number.isFinite(override) || override < 0 || override > 100) {
+      return { ok: false, error: "Business share must be between 0 and 100" };
+    }
+  }
+  const reason = pick(input.non_deductible_reason, existing.non_deductible_reason);
+  if (reason && !(NON_DEDUCTIBLE_REASONS as string[]).includes(reason)) {
+    return { ok: false, error: "Unknown reason" };
+  }
+  return {
+    ok: true,
+    fields: {
+      usage_profile_id: pick(input.usage_profile_id, existing.usage_profile_id),
+      business_pct_override: override,
+      asset_id: existing.asset_id ?? null,
+      non_deductible_reason: (reason as LinkFields["non_deductible_reason"]) ?? null,
+    },
+  };
+}
+
 export function buildManualLedgerLine(
   input: ManualLedgerInput,
   ya = LEDGER_YA,
@@ -505,6 +615,8 @@ export function buildManualLedgerLine(
         : "";
   const kind =
     expenseHead === "capital_purchase" ? "capital_purchase" : input.kind;
+  const links = linkFields(kind, input);
+  if (!links.ok) return links;
   return {
     ok: true,
     line: {
@@ -521,6 +633,7 @@ export function buildManualLedgerLine(
       statement_description: "",
       claimed: false,
       claimed_at: null,
+      ...links.fields,
     },
   };
 }
@@ -571,11 +684,14 @@ export function buildUpdatedLedgerLine(
   const statementDescription = (input.statement_description ?? existing.statement_description ?? "")
     .trim()
     .slice(0, 200);
+  const links = linkFields(kind, input, existing);
+  if (!links.ok) return links;
 
   return {
     ok: true,
     line: {
       ...existing,
+      ...links.fields,
       date: input.date,
       description: input.description.trim(),
       amount,

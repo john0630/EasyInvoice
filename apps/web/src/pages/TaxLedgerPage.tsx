@@ -7,7 +7,11 @@ import {
   UNCATEGORISED_EXPENSE_LABEL,
   expenseHeadExplanation,
   expenseHeadLabel,
+  type TaxAsset,
+  type UsageProfile,
 } from "@easy-invoice/tax";
+import { LedgerLineShareNote } from "@/components/tax/LedgerLineShareNote";
+import { LedgerLinkFields } from "@/components/tax/LedgerLinkFields";
 import { useAuth } from "@/hooks/useAuth";
 import { useDocumentOps } from "@/hooks/useDocument";
 import { useOrganization } from "@/hooks/useOrganization";
@@ -107,6 +111,10 @@ const EMPTY_FORM: ManualLedgerInput = {
   kind: "business_income",
   relief_type: "",
   expense_head: "",
+  usage_profile_id: "",
+  business_pct_override: "",
+  asset_id: "",
+  non_deductible_reason: "",
 };
 
 type LineReview = {
@@ -167,6 +175,8 @@ export function TaxLedgerPage() {
   const { listInvoices } = useSelfBilled(orgId, settings);
   const [ledger, setLedger] = useState<TaxLedgerLine[]>([]);
   const [vault, setVault] = useState<TaxVaultFile[]>([]);
+  const [usageProfiles, setUsageProfiles] = useState<UsageProfile[]>([]);
+  const [assets, setAssets] = useState<TaxAsset[]>([]);
   const [hasBusiness, setHasBusiness] = useState(false);
   const [docs, setDocs] = useState<ImportListDocument[]>([]);
   const [selfBilled, setSelfBilled] = useState<StoredSelfBilledInvoice[]>([]);
@@ -217,6 +227,8 @@ export function TaxLedgerPage() {
     const state = loadTaxState();
     setLedger(state.ledger);
     setVault(state.vault);
+    setUsageProfiles(state.usageProfiles);
+    setAssets(state.assets);
     const year =
       state.years.find((item) => item.ya === DEFAULT_YA) ?? emptyTaxYear();
     setHasBusiness(year.has_business);
@@ -369,6 +381,11 @@ export function TaxLedgerPage() {
       relief_type: line.relief_type ?? "",
       expense_head: line.expense_head ?? "",
       statement_description: line.statement_description ?? "",
+      usage_profile_id: line.usage_profile_id ?? "",
+      business_pct_override:
+        line.business_pct_override == null ? "" : String(line.business_pct_override),
+      asset_id: line.asset_id ?? "",
+      non_deductible_reason: line.non_deductible_reason ?? "",
     });
   };
 
@@ -911,6 +928,11 @@ export function TaxLedgerPage() {
                           : ""}
                       </p>
                     ) : null}
+                    <LedgerLineShareNote
+                      line={line}
+                      profiles={usageProfiles}
+                      assets={assets}
+                    />
                     {reviewErrors[line.id] ? (
                       <p className="text-sm text-red-500">{reviewErrors[line.id]}</p>
                     ) : null}
@@ -1117,6 +1139,13 @@ export function TaxLedgerPage() {
                         </label>
                       </>
                     )}
+                    <LedgerLinkFields
+                      form={editForm}
+                      onChange={(patch) => setEditForm((current) => ({ ...current, ...patch }))}
+                      profiles={usageProfiles}
+                      assets={assets}
+                      inputClass={inputClass}
+                    />
                     {editForm.kind === "relief" && (
                       <label className="block text-sm">
                         <span className="mb-1 block text-slate-600">Relief type</span>
@@ -1437,6 +1466,13 @@ export function TaxLedgerPage() {
               </select>
             </label>
           )}
+          <LedgerLinkFields
+            form={form}
+            onChange={(patch) => setForm((current) => ({ ...current, ...patch }))}
+            profiles={usageProfiles}
+            assets={assets}
+            inputClass={inputClass}
+          />
           <label className="block text-sm">
             <span className="mb-1 block text-slate-600">
               Attachment / evidence (optional)

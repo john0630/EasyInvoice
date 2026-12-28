@@ -116,6 +116,26 @@ describe("usage", () => {
     expect(splitLine({ ...base, business_pct_override: 100 }, []).business_amount).toBe(50);
     expect(splitLine(base, []).confirmed).toBe(false);
   });
+
+  it("links an unlinked mixed-use line to the only matching profile", () => {
+    const car = { ...makeProfile("car", [{ ya: 2026, pct: 60 }], "car-use"), kind: "vehicle" as const };
+    const phone = { ...makeProfile(null, [{ ya: 2026, pct: 40 }], "phone"), kind: "phone" as const };
+    const petrol = {
+      id: "l1",
+      ya: 2026,
+      date: "2026-03-01",
+      amount: 100,
+      kind: "business_expense",
+      expense_head: "motor_vehicle_expenses",
+    };
+    expect(splitLine(petrol, [car, phone])).toMatchObject({ business_amount: 60, profile_id: "car-use" });
+    expect(
+      splitLine({ ...petrol, expense_head: "telephone_and_internet" }, [car, phone]),
+    ).toMatchObject({ business_amount: 40, profile_id: "phone" });
+    const secondCar = { ...car, id: "car-2", asset_id: "car-2" };
+    expect(splitLine(petrol, [car, secondCar])).toMatchObject({ business_amount: 100, confirmed: false });
+    expect(splitLine({ ...petrol, expense_head: "rent" }, [car])).toMatchObject({ business_amount: 100, confirmed: true });
+  });
 });
 
 describe("validation", () => {
